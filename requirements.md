@@ -1,9 +1,9 @@
 # PMO Project Gantt Chart — Master Requirements Specification
 
 ## Document Control
-- **Last Updated:** `2026-12-22`
+- **Last Updated:** `2026-12-23`
 - **Owner:** Business Analyst
-- **Approved Change Requests:** `CR-001`
+- **Approved Change Requests:** `CR-001`, `CR-002`, `CR-003`
 
 ---
 
@@ -34,7 +34,7 @@ A web-based Gantt chart module designed to track PMO projects and their lifecycl
 - **RAG Health** *(Required)*: `Green` | `Amber` | `Red`
 - **Planned Start Date & Planned End Date** *(Required)*
 - **Actual Start Date & Actual End Date** *(Optional)*
-- **% Progress** *(0–100%)*
+- **% Progress** *(Auto-calculated, 0–100%, `CR-002` / `FR-2`, `CR-003` / `FR-5`)*: Computed automatically as the rounded simple average of all lifecycle phase `% Progress` values (`0%` if 0 phases); omitted from New/Edit Project modal Project Details and displayed across the Gantt chart and Viewer Read-Only Detail view. Individual phase `% Progress` enforces whole integers `0–100` (`CR-003` / `FR-3`).
 - **Remarks / Notes** *(Optional)*
 
 ### 3.2 Lifecycle Phase Templates (`CR-001` / `FR-2`, `FR-3`)
@@ -64,7 +64,8 @@ A web-based Gantt chart module designed to track PMO projects and their lifecycl
 
 ## 4. Functional Capabilities (`CR-001`)
 1. **Gantt Chart Visualization (`FR-6`):** Expandable/collapsible Project → Lifecycle Phase hierarchy with Milestones, Planned vs. Actual timeline comparison, % Progress, Status, RAG Health, `FYXX` / `Q1`–`Q4` headers, "Today" marker, Month/Quarter/Fiscal Year zoom levels, defaulting to the current Fiscal Year.
-2. **Form-Based CRUD (`FR-7`):** Structured forms to create, edit, and delete projects, phases, and milestones with delete confirmation and validation (`End Date >= Start Date`, unique `Project Code`).
+2. **Form-Based CRUD (`CR-001` / `FR-7`, `CR-002` / `FR-1`–`FR-4`, `CR-003` / `FR-2`–`FR-6`):** Structured `Style — Outlined` modals (`Roles/UIUX/components/form-inputs.md`) with `12px`-inset supporting/error captions, scroll-position preservation during phase/milestone edits, visual calendar-grid Date Range pickers (`Cancel` / `Set` + `Clear` for optional Actual dates), Planned Date Ranges only on New Project vs. Planned + Actual Date Ranges on Edit Project, uniform Lifecycle Phase alignment between `Phase Name` and `% Progress`, whole-integer `0–100` phase `% Progress` validation with `#B00020` error visuals, delete confirmation, and validation (`End Date >= Start Date`, unique `Project Code`).
+3. **Standardized Alerts (`CR-002` / `FR-5`, `CR-003` / `FR-1`):** Application-wide message-only Toaster and Banner Alerts conforming to Pattern #3 of `Roles/UIUX/components/alerts.md` (`4px` semantic left bar + message + `×` dismiss, no heading or circular badge) across Project CRUD, Excel Import/Export, validation errors, and system/permission feedback.
 3. **Search, Filtering & Grouping (`FR-8`):** Search by Project Code, Project Name, Client Engagement, or Owner/PM; filter by Fiscal Year, SBU, Technology, Charging Type, Client Engagement, Status, and RAG Health; group by SBU, Client Engagement, Technology, Charging Type, or None; one-click Reset.
 4. **Excel Import (`FR-10`):** Downloadable `.xlsx` template with reference values; bulk `.xlsx` upload for projects, phases, and milestones; **all-or-nothing** validation with sheet/row-level error reporting; automatic creation of new Client Engagements; auto-population of default lifecycle phases when omitted; duplicate `Project Code` rejection by default with an optional **"Update existing projects"** toggle.
 5. **Excel Export (`FR-11`):** Export either the currently filtered view or all projects (with phases and milestones) to an import-compatible `.xlsx` workbook; graceful handling of empty export sets.
@@ -82,4 +83,6 @@ A web-based Gantt chart module designed to track PMO projects and their lifecycl
 ---
 
 ## 6. Traceability & Acceptance Criteria
-Full Acceptance Criteria (`AC-1` – `AC-13`) and Edge Cases are defined in [Change Requests/CR-001.md](Change%20Requests/CR-001.md).
+- `CR-001` (`AC-1` – `AC-13`): [Change Requests/CR-001.md](Change%20Requests/CR-001.md)
+- `CR-002` (`AC-1` – `AC-8`): [Change Requests/CR-002.md](Change%20Requests/CR-002.md)
+- `CR-003` (`AC-1` – `AC-8`): [Change Requests/CR-003.md](Change%20Requests/CR-003.md)

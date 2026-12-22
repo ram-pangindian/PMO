@@ -142,9 +142,83 @@ def test_customize_phases_milestones_and_auto_expand_parent(client: TestClient):
     body = updated.json()
     assert body["plannedStartDate"] == "2026-10-15"
     assert body["plannedEndDate"] == "2027-04-15"
+    assert body["progressPercent"] == 60  # (100 + 20) / 2 auto-calculated
     assert len(body["phases"]) == 2
     assert len(body["milestones"]) == 1
     assert body["milestones"][0]["name"] == "UAT Sign-Off"
+
+
+def test_auto_calculated_progress_rollup_and_zero_phases(client: TestClient):
+    # CR-002 AC-2, AC-3: server ignores client-sent progressPercent and rolls up from phases
+    created = client.post(
+        "/api/projects",
+        headers=ADMIN,
+        json={
+            "projectCode": "PRJ-PROG-01",
+            "projectName": "Progress Rollup Test",
+            "technology": "Web",
+            "sbu": "CBPS",
+            "clientEngagementName": "Acme Corp",
+            "chargingType": "Chargeback",
+            "projectOwner": "PM",
+            "status": "In Progress",
+            "ragHealth": "Green",
+            "plannedStartDate": "2026-10-01",
+            "plannedEndDate": "2027-03-31",
+            "progressPercent": 99,
+            "phases": [
+                {
+                    "name": "Phase 1",
+                    "sortOrder": 0,
+                    "plannedStartDate": "2026-10-01",
+                    "plannedEndDate": "2026-11-30",
+                    "progressPercent": 100,
+                    "status": "Completed",
+                },
+                {
+                    "name": "Phase 2",
+                    "sortOrder": 1,
+                    "plannedStartDate": "2026-12-01",
+                    "plannedEndDate": "2027-01-31",
+                    "progressPercent": 50,
+                    "status": "In Progress",
+                },
+                {
+                    "name": "Phase 3",
+                    "sortOrder": 2,
+                    "plannedStartDate": "2027-02-01",
+                    "plannedEndDate": "2027-03-31",
+                    "progressPercent": 0,
+                    "status": "Not Started",
+                },
+            ],
+        },
+    )
+    assert created.status_code == 201
+    proj = created.json()
+    assert proj["progressPercent"] == 50  # (100 + 50 + 0) / 3
+
+    # Removing all phases sets progressPercent to 0
+    zero_res = client.put(
+        f"/api/projects/{proj['id']}",
+        headers=ADMIN,
+        json={
+            "projectCode": "PRJ-PROG-01",
+            "projectName": "Progress Rollup Test",
+            "technology": "Web",
+            "sbu": "CBPS",
+            "clientEngagementId": proj["clientEngagementId"],
+            "chargingType": "Chargeback",
+            "projectOwner": "PM",
+            "status": "Not Started",
+            "ragHealth": "Green",
+            "plannedStartDate": "2026-10-01",
+            "plannedEndDate": "2027-03-31",
+            "phases": [],
+        },
+    )
+    assert zero_res.status_code == 200
+    assert zero_res.json()["progressPercent"] == 0
 
 
 def test_inline_engagement_deduplication(client: TestClient):
@@ -301,4 +375,38 @@ def test_frontend_static_and_meta_endpoints(client: TestClient):
 
     js_res = client.get("/static/js/app.js")
     assert js_res.status_code == 200
+
+
+def test_reject_non_integer_and_out_of_range_phase_progress(client: TestClient):
+    # CR-003 AC-4: decimals like 1.3 and out-of-range values (-5, 105) return 400
+    for invalid_pct in (1.3, -5, 105):
+        res = client.post(
+            "/api/projects",
+            headers=ADMIN,
+            json={
+                "projectCode": f"PCT-{str(invalid_pct).replace('.', '_')}",
+                "projectName": "Invalid Phase Progress",
+                "technology": "Web",
+                "sbu": "CBPS",
+                "clientEngagementName": "Acme Corp",
+                "chargingType": "Chargeback",
+                "projectOwner": "PM",
+                "status": "In Progress",
+                "ragHealth": "Green",
+                "plannedStartDate": "2026-10-01",
+                "plannedEndDate": "2027-03-31",
+                "phases": [
+                    {
+                        "name": "Phase 1",
+                        "sortOrder": 0,
+                        "plannedStartDate": "2026-10-01",
+                        "plannedEndDate": "2027-03-31",
+                        "progressPercent": invalid_pct,
+                        "status": "In Progress",
+                    }
+                ],
+            },
+        )
+        assert res.status_code == 400
+
 

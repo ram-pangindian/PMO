@@ -14,6 +14,7 @@ export const Icons = {
   upload: (size = 16) => svg('<path d="M10 13V4m0 0L6.5 7.5M10 4l3.5 3.5M4 15.5h12" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>', size),
   download: () => svg('<path d="M10 4v9m0 0l-3.5-3.5M10 13l3.5-3.5M4 15.5h12" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>', 16),
   chevronDown: () => svg('<path d="M5.5 7.5L10 12l4.5-4.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>', 16),
+  chevronLeft: () => svg('<path d="M12.5 5.5L8 10l4.5 4.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>', 16),
   chevronRight: () => svg('<path d="M7.5 5.5L12 10l-4.5 4.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>', 16),
   chevronUp: () => svg('<path d="M5.5 12.5L10 8l4.5 4.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>', 16),
   group: () => svg('<path d="M3 5h14M6 10h11M6 15h11" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>', 16),
@@ -25,4 +26,9 @@ export const Icons = {
   info: () => svg('<circle cx="10" cy="10" r="7" stroke="currentColor" stroke-width="1.5"/><path d="M10 9v4.5M10 6.8v.4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>', 16),
   warning: () => svg('<path d="M10 3.2L2.8 16h14.4L10 3.2z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M10 8v4M10 14v.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>', 18),
   error: () => svg('<circle cx="10" cy="10" r="7.5" fill="currentColor"/><path d="M7.5 7.5l5 5m0-5l-5 5" stroke="#FFFFFF" stroke-width="1.6" stroke-linecap="round"/>', 16),
+  calendar: (size = 18) => svg('<rect x="3" y="4.5" width="14" height="12.5" rx="2" stroke="currentColor" stroke-width="1.5"/><path d="M3 8.5h14M7 2.8v3M13 2.8v3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>', size),
+  badgeCheck: () => svg('<path d="M5.5 10.2l3 3 6-6.2" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>', 14),
+  badgeWarn: () => svg('<path d="M10 5.5v5.5M10 14v.6" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/>', 14),
+  badgeInfo: () => svg('<path d="M10 8.8v5.7M10 5.5v.6" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/>', 14),
+  badgeError: () => svg('<path d="M6.5 6.5l7 7m0-7l-7 7" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>', 14),
 };

@@ -51,3 +51,11 @@
 - **Decision:** Implement the backend in **Python 3.10** (isolated inside `.venv`) using **FastAPI + Uvicorn**, **SQLite (`sqlite3`)** with explicit atomic transactions, and **`openpyxl`** for 4-sheet `.xlsx` template/import/export. Serve the frontend directly from FastAPI (`static/`) using **Vanilla ES Modules + CSS Custom Properties** implementing `designs/CR-001-design.md` with zero Node.js build tooling required.
 - **Rationale:** Node.js / npm is not installed on the target workstation, whereas Python 3.10.6 is available natively. The Client approved pivoting to Python so the entire application and automated `pytest` test suite can build, run, and be verified locally without external runtime installation. All REST API contracts, 4-sheet `.xlsx` workbook schemas, Fiscal Year rules, and UI/UX specs remain 100% identical.
 - **Trade-offs / Alternatives:** Rejected requiring local Node.js installation or leaving code untested. Frontend uses crisp inline Fluent-style SVGs and pure CSS custom properties matching `Roles/UIUX/` tokens.
+
+## ADR-007: Server-Enforced Half-Up Simple Average `% Progress` Roll-Up
+- **Date:** `2026-12-23`
+- **Source CR:** `CR-002`
+- **Status:** `Accepted`
+- **Decision:** Compute `Project.progressPercent` automatically on the server (in `create_project`, `update_project`, and `import_workbook`) and mirror live in the Project modal as the simple arithmetic average of all lifecycle phases rounded **half-up** (`math.floor(avg + 0.5)` in Python, `Math.round(avg)` in JavaScript), defaulting to `0` when a project has `0` phases.
+- **Rationale:** Prevents project-level `% Progress` from drifting out of sync with lifecycle phases across UI edits and Excel imports, while guaranteeing exact integer parity between Python and JavaScript on `.5` midpoints (avoiding Python's built-in `round()` banker's rounding discrepancy).
+- **Trade-offs / Alternatives:** Rejected trusting client-submitted `progressPercent` (drift risk) and rejected duration-weighted averages (explicitly out of scope for `CR-002`).

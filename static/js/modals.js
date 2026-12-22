@@ -1,9 +1,25 @@
+import { renderBannerAlert } from './alerts.js';
 import { api } from './api.js';
+import {
+  bindDateRangeControls,
+  closeActiveDateRangePopover,
+  formatDateRangeDisplay,
+  renderOutlinedDateRange,
+} from './dateRange.js';
 import { escapeHtml, ragBadgeHtml, statusBadgeClass } from './gantt.js';
 import { Icons } from './icons.js';
 
 const modalRoot = () => document.getElementById('modal-root');
 const confirmRoot = () => document.getElementById('confirm-root');
+
+const PHASE_PCT_ERROR_MSG = 'Enter a whole number from 0 to 100.';
+
+function isValidWholePercent(rawVal) {
+  const s = String(rawVal ?? '').trim();
+  if (!/^\d+$/.test(s)) return false;
+  const n = Number(s);
+  return Number.isInteger(n) && n >= 0 && n <= 100;
+}
 
 function splitPhasesEvenly(phaseNames, startIso, endIso) {
   const start = new Date(`${startIso}T00:00:00Z`).getTime();
@@ -26,7 +42,7 @@ function splitPhasesEvenly(phaseNames, startIso, endIso) {
       plannedEndDate: pEnd < pStart ? pStart : pEnd,
       actualStartDate: '',
       actualEndDate: '',
-      progressPercent: 0,
+      progressPercent: '0',
       status: 'Not Started',
     };
   });
@@ -156,7 +172,6 @@ export function openProjectDrawer({ project, mode, meta, engagements, onSaved, o
         plannedEndDate: project.plannedEndDate,
         actualStartDate: project.actualStartDate || '',
         actualEndDate: project.actualEndDate || '',
-        progressPercent: project.progressPercent ?? 0,
         remarks: project.remarks || '',
         phases: (project.phases || []).map((ph, idx) => ({
           name: ph.name,
@@ -165,7 +180,7 @@ export function openProjectDrawer({ project, mode, meta, engagements, onSaved, o
           plannedEndDate: ph.plannedEndDate,
           actualStartDate: ph.actualStartDate || '',
           actualEndDate: ph.actualEndDate || '',
-          progressPercent: ph.progressPercent ?? 0,
+          progressPercent: String(ph.progressPercent ?? 0),
           status: ph.status,
         })),
         milestones: (project.milestones || []).map((ms) => ({
@@ -191,7 +206,6 @@ export function openProjectDrawer({ project, mode, meta, engagements, onSaved, o
         plannedEndDate: defaultEnd,
         actualStartDate: '',
         actualEndDate: '',
-        progressPercent: 0,
         remarks: '',
         phases: splitPhasesEvenly(meta.standardSdlcPhases, defaultStart, defaultEnd),
         milestones: [],
@@ -202,6 +216,7 @@ export function openProjectDrawer({ project, mode, meta, engagements, onSaved, o
   let topError = '';
 
   const close = () => {
+    closeActiveDateRangePopover();
     root.innerHTML = '';
   };
 
@@ -214,8 +229,13 @@ export function openProjectDrawer({ project, mode, meta, engagements, onSaved, o
     );
   };
 
-  const render = () => {
+  const render = ({ scrollToFirstError = false } = {}) => {
+    closeActiveDateRangePopover();
+    const prevForm = root.querySelector('#project-form');
+    const savedScrollTop = prevForm ? prevForm.scrollTop : 0;
+
     const templateLabel = formState.technology === 'AI' ? 'AI Lifecycle' : 'Standard SDLC';
+
     const optHtml = (list, sel) =>
       list
         .map(
@@ -225,61 +245,99 @@ export function openProjectDrawer({ project, mode, meta, engagements, onSaved, o
         .join('');
 
     const phasesHtml = formState.phases
-      .map(
-        (ph, idx) => `
+      .map((ph, idx) => {
+        const phNameErr = fieldErrors[`phase_${idx}_name`] || '';
+        const phPctErr = fieldErrors[`phase_${idx}_pct`] || '';
+        const phPlanErr = fieldErrors[`phase_${idx}_plan`] || '';
+        const phActErr = fieldErrors[`phase_${idx}_act`] || '';
+
+        return `
         <div class="phase-card" data-phase-idx="${idx}">
-          <div class="phase-card-top">
-            <span class="phase-order-pill">#${idx + 1}</span>
-            <input type="text" class="form-input ph-name" value="${escapeHtml(ph.name)}" placeholder="Phase Name*" aria-label="Phase ${idx + 1} name" style="flex:1;" />
-            <select class="form-select ph-status" aria-label="Phase ${idx + 1} status" style="width:130px;">${optHtml(meta.statuses, ph.status)}</select>
-            <input type="number" class="form-input ph-pct" min="0" max="100" value="${ph.progressPercent}" aria-label="Phase ${idx + 1} progress percent" style="width:74px;" />
+          <span class="phase-order-pill">#${idx + 1}</span>
+          <div class="phase-fields-row">
+            <div class="outlined-field ${ph.name ? 'has-value' : ''} ${phNameErr ? 'has-error' : ''}" style="flex:1;min-width:140px;">
+              <div class="outlined-box">
+                <label class="outlined-label" for="ph-name-${idx}">Phase Name <span class="req-star">*</span></label>
+                <input id="ph-name-${idx}" type="text" class="outlined-input ph-name" value="${escapeHtml(ph.name)}" aria-invalid="${phNameErr ? 'true' : 'false'}" aria-describedby="ph-name-${idx}-help" />
+              </div>
+              <div id="ph-name-${idx}-help" class="outlined-helper ${phNameErr ? 'is-error' : ''}" ${phNameErr ? 'role="alert"' : ''}>${escapeHtml(phNameErr)}</div>
+            </div>
+            <div class="outlined-field has-value" style="width:144px;">
+              <div class="outlined-box">
+                <label class="outlined-label" for="ph-status-${idx}">Status <span class="req-star">*</span></label>
+                <select id="ph-status-${idx}" class="outlined-select ph-status">${optHtml(meta.statuses, ph.status)}</select>
+              </div>
+              <div class="outlined-helper"></div>
+            </div>
+            <div class="outlined-field ${String(ph.progressPercent).length ? 'has-value' : ''} ${phPctErr ? 'has-error' : ''}" style="width:104px;">
+              <div class="outlined-box">
+                <label class="outlined-label" for="ph-pct-${idx}">% Progress</label>
+                <input id="ph-pct-${idx}" type="text" inputmode="numeric" class="outlined-input ph-pct" value="${escapeHtml(ph.progressPercent)}" aria-invalid="${phPctErr ? 'true' : 'false'}" aria-describedby="ph-pct-${idx}-help" />
+                <span class="outlined-suffix" aria-hidden="true">%</span>
+              </div>
+              <div id="ph-pct-${idx}-help" class="outlined-helper ${phPctErr ? 'is-error' : ''}" ${phPctErr ? 'role="alert"' : ''}>${escapeHtml(phPctErr)}</div>
+            </div>
+          </div>
+          <div class="phase-actions-col">
             <button type="button" class="icon-btn ph-up" ${idx === 0 ? 'disabled' : ''} title="Move up" aria-label="Move phase up">${Icons.chevronUp()}</button>
             <button type="button" class="icon-btn ph-down" ${idx === formState.phases.length - 1 ? 'disabled' : ''} title="Move down" aria-label="Move phase down">${Icons.chevronDown()}</button>
             <button type="button" class="icon-btn danger ph-remove" title="Remove phase" aria-label="Remove phase">${Icons.delete()}</button>
           </div>
-          <div class="phase-dates-grid">
-            <div class="form-field">
-              <label>Planned Start<span class="req-star">*</span></label>
-              <input type="date" class="form-input ph-pstart" value="${escapeHtml(ph.plannedStartDate)}" />
-            </div>
-            <div class="form-field">
-              <label>Planned End<span class="req-star">*</span></label>
-              <input type="date" class="form-input ph-pend" value="${escapeHtml(ph.plannedEndDate)}" />
-            </div>
-            <div class="form-field">
-              <label>Actual Start</label>
-              <input type="date" class="form-input ph-astart" value="${escapeHtml(ph.actualStartDate)}" />
-            </div>
-            <div class="form-field">
-              <label>Actual End</label>
-              <input type="date" class="form-input ph-aend" value="${escapeHtml(ph.actualEndDate)}" />
-            </div>
+          <div class="phase-dates-row ${isEdit ? 'is-edit' : 'is-create'}">
+            ${renderOutlinedDateRange({
+              id: `ph-planned-${idx}`,
+              label: 'Planned Date Range',
+              required: true,
+              startDate: ph.plannedStartDate,
+              endDate: ph.plannedEndDate,
+              error: phPlanErr,
+              supportingText: 'MM/DD/YYYY – MM/DD/YYYY',
+            })}
+            ${
+              isEdit
+                ? renderOutlinedDateRange({
+                    id: `ph-actual-${idx}`,
+                    label: 'Actual Date Range',
+                    required: false,
+                    startDate: ph.actualStartDate,
+                    endDate: ph.actualEndDate,
+                    error: phActErr,
+                    supportingText: 'Leave end blank for Ongoing',
+                  })
+                : ''
+            }
           </div>
-          ${fieldErrors[`phase_${idx}`] ? `<div class="field-error" role="alert">${escapeHtml(fieldErrors[`phase_${idx}`])}</div>` : ''}
-        </div>`
-      )
+        </div>`;
+      })
       .join('');
 
     const milestonesHtml = formState.milestones
       .map(
         (ms, idx) => `
         <div class="milestone-card" data-ms-idx="${idx}">
-          <div class="form-field">
-            <label>Milestone Name<span class="req-star">*</span></label>
-            <input type="text" class="form-input ms-name" value="${escapeHtml(ms.name)}" placeholder="e.g., UAT Sign-Off" />
+          <div class="outlined-field ${ms.name ? 'has-value' : ''}">
+            <div class="outlined-box">
+              <label class="outlined-label" for="ms-name-${idx}">Milestone Name <span class="req-star">*</span></label>
+              <input id="ms-name-${idx}" type="text" class="outlined-input ms-name" value="${escapeHtml(ms.name)}" />
+            </div>
           </div>
-          <div class="form-field">
-            <label>Target Date<span class="req-star">*</span></label>
-            <input type="date" class="form-input ms-target" value="${escapeHtml(ms.targetDate)}" />
+          <div class="outlined-field has-value">
+            <div class="outlined-box">
+              <label class="outlined-label" for="ms-target-${idx}">Target Date <span class="req-star">*</span></label>
+              <input id="ms-target-${idx}" type="date" class="outlined-input ms-target" value="${escapeHtml(ms.targetDate)}" />
+            </div>
           </div>
-          <div class="form-field">
-            <label>Actual Date</label>
-            <input type="date" class="form-input ms-actual" value="${escapeHtml(ms.actualDate)}" />
+          <div class="outlined-field has-value">
+            <div class="outlined-box">
+              <label class="outlined-label" for="ms-actual-${idx}">Actual Date</label>
+              <input id="ms-actual-${idx}" type="date" class="outlined-input ms-actual" value="${escapeHtml(ms.actualDate)}" />
+            </div>
           </div>
-          <label style="display:flex;align-items:center;gap:6px;height:38px;cursor:pointer;">
-            <input type="checkbox" class="ms-done" ${ms.isCompleted ? 'checked' : ''} style="accent-color:var(--color-brand-primary);" /> Done
+          <label class="ds-checkbox-label">
+            <span class="ds-checkbox-halo"><input type="checkbox" class="ms-done" ${ms.isCompleted ? 'checked' : ''} /></span>
+            <span>Done</span>
           </label>
-          <button type="button" class="icon-btn danger ms-remove" style="height:38px;" aria-label="Remove milestone">${Icons.delete()}</button>
+          <button type="button" class="icon-btn danger ms-remove" style="margin-top:8px;" aria-label="Remove milestone">${Icons.delete()}</button>
         </div>`
       )
       .join('');
@@ -292,97 +350,137 @@ export function openProjectDrawer({ project, mode, meta, engagements, onSaved, o
             <button type="button" class="icon-btn" id="drawer-close" aria-label="Close drawer">${Icons.dismiss()}</button>
           </div>
           <form class="modal-body" id="project-form" novalidate>
-            ${
-              topError
-                ? `<div class="error-banner" role="alert"><span style="color:var(--color-error);">${Icons.error()}</span><span>${escapeHtml(topError)}</span></div>`
-                : ''
-            }
+            ${topError ? renderBannerAlert({ variant: 'error', message: topError }) : ''}
 
             <div>
-              <h3 class="section-heading" style="margin-bottom:12px;">Project Details</h3>
+              <h3 class="section-heading" style="margin-bottom:16px;">Project Details</h3>
               <div class="form-grid-2">
-                <div class="form-field">
-                  <label for="f-code">Project Code<span class="req-star">*</span></label>
-                  <input id="f-code" type="text" class="form-input ${fieldErrors.projectCode ? 'is-invalid' : ''}" value="${escapeHtml(formState.projectCode)}" placeholder="e.g., PMO-2027-001" />
-                  ${fieldErrors.projectCode ? `<span class="field-error" role="alert">${escapeHtml(fieldErrors.projectCode)}</span>` : ''}
-                </div>
-                <div class="form-field">
-                  <label for="f-name">Project Name<span class="req-star">*</span></label>
-                  <input id="f-name" type="text" class="form-input ${fieldErrors.projectName ? 'is-invalid' : ''}" value="${escapeHtml(formState.projectName)}" placeholder="Project title" />
-                  ${fieldErrors.projectName ? `<span class="field-error" role="alert">${escapeHtml(fieldErrors.projectName)}</span>` : ''}
+                <div class="outlined-field ${formState.projectCode ? 'has-value' : ''} ${fieldErrors.projectCode ? 'has-error' : ''}">
+                  <div class="outlined-box">
+                    <label class="outlined-label" for="f-code">Project Code <span class="req-star">*</span></label>
+                    <input id="f-code" type="text" class="outlined-input" value="${escapeHtml(formState.projectCode)}" aria-invalid="${fieldErrors.projectCode ? 'true' : 'false'}" aria-describedby="f-code-help" />
+                  </div>
+                  <div id="f-code-help" class="outlined-helper ${fieldErrors.projectCode ? 'is-error' : ''}" ${fieldErrors.projectCode ? 'role="alert"' : ''}>${escapeHtml(fieldErrors.projectCode || '')}</div>
                 </div>
 
-                <div class="form-field">
-                  <label for="f-tech">Technology<span class="req-star">*</span></label>
-                  <select id="f-tech" class="form-select">${optHtml(meta.technologies, formState.technology)}</select>
-                </div>
-                <div class="form-field">
-                  <label for="f-sbu">SBU<span class="req-star">*</span></label>
-                  <select id="f-sbu" class="form-select">${optHtml(meta.sbus, formState.sbu)}</select>
+                <div class="outlined-field ${formState.projectName ? 'has-value' : ''} ${fieldErrors.projectName ? 'has-error' : ''}">
+                  <div class="outlined-box">
+                    <label class="outlined-label" for="f-name">Project Name <span class="req-star">*</span></label>
+                    <input id="f-name" type="text" class="outlined-input" value="${escapeHtml(formState.projectName)}" aria-invalid="${fieldErrors.projectName ? 'true' : 'false'}" aria-describedby="f-name-help" />
+                  </div>
+                  <div id="f-name-help" class="outlined-helper ${fieldErrors.projectName ? 'is-error' : ''}" ${fieldErrors.projectName ? 'role="alert"' : ''}>${escapeHtml(fieldErrors.projectName || '')}</div>
                 </div>
 
-                <div class="form-field">
-                  <label for="f-eng">Client Engagement<span class="req-star">*</span></label>
-                  <input id="f-eng" type="text" class="form-input ${fieldErrors.clientEngagement ? 'is-invalid' : ''}" value="${escapeHtml(formState.clientEngagementName)}" placeholder="Select or type to create..." autocomplete="off" />
+                <div class="outlined-field has-value">
+                  <div class="outlined-box">
+                    <label class="outlined-label" for="f-tech">Technology <span class="req-star">*</span></label>
+                    <select id="f-tech" class="outlined-select">${optHtml(meta.technologies, formState.technology)}</select>
+                  </div>
+                  <div class="outlined-helper"></div>
+                </div>
+
+                <div class="outlined-field has-value">
+                  <div class="outlined-box">
+                    <label class="outlined-label" for="f-sbu">SBU <span class="req-star">*</span></label>
+                    <select id="f-sbu" class="outlined-select">${optHtml(meta.sbus, formState.sbu)}</select>
+                  </div>
+                  <div class="outlined-helper"></div>
+                </div>
+
+                <div class="outlined-field ${formState.clientEngagementName ? 'has-value' : ''} ${fieldErrors.clientEngagement ? 'has-error' : ''}">
+                  <div class="outlined-box">
+                    <label class="outlined-label" for="f-eng">Client Engagement <span class="req-star">*</span></label>
+                    <input id="f-eng" type="text" class="outlined-input" value="${escapeHtml(formState.clientEngagementName)}" autocomplete="off" aria-invalid="${fieldErrors.clientEngagement ? 'true' : 'false'}" aria-describedby="f-eng-help" />
+                  </div>
                   <div id="eng-combobox-list" class="combobox-list hidden" role="listbox"></div>
-                  ${fieldErrors.clientEngagement ? `<span class="field-error" role="alert">${escapeHtml(fieldErrors.clientEngagement)}</span>` : ''}
-                </div>
-                <div class="form-field">
-                  <label for="f-charging">Charging Type<span class="req-star">*</span></label>
-                  <select id="f-charging" class="form-select">${optHtml(meta.chargingTypes, formState.chargingType)}</select>
+                  <div id="f-eng-help" class="outlined-helper ${fieldErrors.clientEngagement ? 'is-error' : ''}" ${fieldErrors.clientEngagement ? 'role="alert"' : ''}>${escapeHtml(fieldErrors.clientEngagement || '')}</div>
                 </div>
 
-                <div class="form-field">
-                  <label for="f-owner">Project Owner / PM<span class="req-star">*</span></label>
-                  <input id="f-owner" type="text" class="form-input ${fieldErrors.projectOwner ? 'is-invalid' : ''}" value="${escapeHtml(formState.projectOwner)}" placeholder="Full name" />
-                  ${fieldErrors.projectOwner ? `<span class="field-error" role="alert">${escapeHtml(fieldErrors.projectOwner)}</span>` : ''}
-                </div>
-                <div class="form-field">
-                  <label for="f-status">Status<span class="req-star">*</span></label>
-                  <select id="f-status" class="form-select">${optHtml(meta.statuses, formState.status)}</select>
+                <div class="outlined-field has-value">
+                  <div class="outlined-box">
+                    <label class="outlined-label" for="f-charging">Charging Type <span class="req-star">*</span></label>
+                    <select id="f-charging" class="outlined-select">${optHtml(meta.chargingTypes, formState.chargingType)}</select>
+                  </div>
+                  <div class="outlined-helper"></div>
                 </div>
 
-                <div class="form-field">
-                  <label for="f-rag">RAG Health<span class="req-star">*</span></label>
-                  <select id="f-rag" class="form-select">${optHtml(meta.ragHealths, formState.ragHealth)}</select>
-                </div>
-                <div class="form-field">
-                  <label for="f-pct">% Progress (0–100)</label>
-                  <input id="f-pct" type="number" min="0" max="100" class="form-input ${fieldErrors.progressPercent ? 'is-invalid' : ''}" value="${formState.progressPercent}" />
-                  ${fieldErrors.progressPercent ? `<span class="field-error" role="alert">${escapeHtml(fieldErrors.progressPercent)}</span>` : ''}
+                <div class="outlined-field ${formState.projectOwner ? 'has-value' : ''} ${fieldErrors.projectOwner ? 'has-error' : ''}">
+                  <div class="outlined-box">
+                    <label class="outlined-label" for="f-owner">Project Owner / PM <span class="req-star">*</span></label>
+                    <input id="f-owner" type="text" class="outlined-input" value="${escapeHtml(formState.projectOwner)}" aria-invalid="${fieldErrors.projectOwner ? 'true' : 'false'}" aria-describedby="f-owner-help" />
+                  </div>
+                  <div id="f-owner-help" class="outlined-helper ${fieldErrors.projectOwner ? 'is-error' : ''}" ${fieldErrors.projectOwner ? 'role="alert"' : ''}>${escapeHtml(fieldErrors.projectOwner || '')}</div>
                 </div>
 
-                <div class="form-field">
-                  <label for="f-pstart">Planned Start Date<span class="req-star">*</span></label>
-                  <input id="f-pstart" type="date" class="form-input ${fieldErrors.plannedStartDate ? 'is-invalid' : ''}" value="${escapeHtml(formState.plannedStartDate)}" />
-                  ${fieldErrors.plannedStartDate ? `<span class="field-error" role="alert">${escapeHtml(fieldErrors.plannedStartDate)}</span>` : ''}
-                </div>
-                <div class="form-field">
-                  <label for="f-pend">Planned End Date<span class="req-star">*</span></label>
-                  <input id="f-pend" type="date" class="form-input ${fieldErrors.plannedEndDate ? 'is-invalid' : ''}" value="${escapeHtml(formState.plannedEndDate)}" />
-                  ${fieldErrors.plannedEndDate ? `<span class="field-error" role="alert">${escapeHtml(fieldErrors.plannedEndDate)}</span>` : ''}
+                <div class="outlined-field has-value">
+                  <div class="outlined-box">
+                    <label class="outlined-label" for="f-status">Status <span class="req-star">*</span></label>
+                    <select id="f-status" class="outlined-select">${optHtml(meta.statuses, formState.status)}</select>
+                  </div>
+                  <div class="outlined-helper"></div>
                 </div>
 
-                <div class="form-field">
-                  <label for="f-astart">Actual Start Date</label>
-                  <input id="f-astart" type="date" class="form-input" value="${escapeHtml(formState.actualStartDate)}" />
-                </div>
-                <div class="form-field">
-                  <label for="f-aend">Actual End Date</label>
-                  <input id="f-aend" type="date" class="form-input ${fieldErrors.actualEndDate ? 'is-invalid' : ''}" value="${escapeHtml(formState.actualEndDate)}" />
-                  ${fieldErrors.actualEndDate ? `<span class="field-error" role="alert">${escapeHtml(fieldErrors.actualEndDate)}</span>` : ''}
+                <div class="outlined-field has-value">
+                  <div class="outlined-box">
+                    <label class="outlined-label" for="f-rag">RAG Health <span class="req-star">*</span></label>
+                    <select id="f-rag" class="outlined-select">${optHtml(meta.ragHealths, formState.ragHealth)}</select>
+                  </div>
+                  <div class="outlined-helper"></div>
                 </div>
 
-                <div class="form-field form-span-2">
-                  <label for="f-remarks">Remarks / Notes</label>
-                  <textarea id="f-remarks" rows="2" class="form-textarea" placeholder="Optional project remarks...">${escapeHtml(formState.remarks)}</textarea>
+                ${
+                  isEdit
+                    ? '<div></div>'
+                    : renderOutlinedDateRange({
+                        id: 'proj-planned-range',
+                        label: 'Planned Date Range',
+                        required: true,
+                        startDate: formState.plannedStartDate,
+                        endDate: formState.plannedEndDate,
+                        error: fieldErrors.plannedRange || '',
+                        supportingText: 'MM/DD/YYYY – MM/DD/YYYY',
+                      })
+                }
+
+                ${
+                  isEdit
+                    ? `${renderOutlinedDateRange({
+                        id: 'proj-planned-range',
+                        label: 'Planned Date Range',
+                        required: true,
+                        startDate: formState.plannedStartDate,
+                        endDate: formState.plannedEndDate,
+                        error: fieldErrors.plannedRange || '',
+                        supportingText: 'MM/DD/YYYY – MM/DD/YYYY',
+                      })}
+                      ${renderOutlinedDateRange({
+                        id: 'proj-actual-range',
+                        label: 'Actual Date Range',
+                        required: false,
+                        startDate: formState.actualStartDate,
+                        endDate: formState.actualEndDate,
+                        error: fieldErrors.actualRange || '',
+                        supportingText: 'Leave end blank for Ongoing',
+                      })}`
+                    : ''
+                }
+
+                <div class="outlined-field is-textarea form-span-2 ${formState.remarks ? 'has-value' : ''}">
+                  <div class="outlined-box">
+                    <label class="outlined-label" for="f-remarks">Remarks / Notes</label>
+                    <textarea id="f-remarks" rows="2" class="outlined-textarea">${escapeHtml(formState.remarks)}</textarea>
+                  </div>
                 </div>
               </div>
             </div>
 
             ${
               hasAutoExpand()
-                ? `<div class="info-banner"><span style="color:var(--color-brand-primary);">${Icons.info()}</span><span>Parent project planned dates will automatically expand to encompass all lifecycle phase dates when saved.</span></div>`
+                ? renderBannerAlert({
+                    variant: 'info',
+                    message:
+                      'Parent project planned dates will automatically expand to encompass all lifecycle phase dates when saved.',
+                  })
                 : ''
             }
 
@@ -417,10 +515,28 @@ export function openProjectDrawer({ project, mode, meta, engagements, onSaved, o
       </div>`;
 
     bindEvents();
+
+    // Restore scroll position unless failed submit explicitly requested scrolling to first error
+    const nextForm = root.querySelector('#project-form');
+    if (nextForm) {
+      if (scrollToFirstError) {
+        const firstErr = nextForm.querySelector('.has-error, .ds-alert-error');
+        if (firstErr) {
+          firstErr.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          firstErr.querySelector('input, select, [tabindex="0"]')?.focus();
+        }
+      } else if (savedScrollTop > 0) {
+        nextForm.scrollTop = savedScrollTop;
+        requestAnimationFrame(() => {
+          nextForm.scrollTop = savedScrollTop;
+        });
+      }
+    }
   };
 
   const syncDomToState = () => {
     const q = (id) => root.querySelector(id);
+    if (!q('#f-code')) return;
     formState.projectCode = q('#f-code').value;
     formState.projectName = q('#f-name').value;
     formState.technology = q('#f-tech').value;
@@ -430,11 +546,6 @@ export function openProjectDrawer({ project, mode, meta, engagements, onSaved, o
     formState.projectOwner = q('#f-owner').value;
     formState.status = q('#f-status').value;
     formState.ragHealth = q('#f-rag').value;
-    formState.progressPercent = Number(q('#f-pct').value);
-    formState.plannedStartDate = q('#f-pstart').value;
-    formState.plannedEndDate = q('#f-pend').value;
-    formState.actualStartDate = q('#f-astart').value;
-    formState.actualEndDate = q('#f-aend').value;
     formState.remarks = q('#f-remarks').value;
 
     const matched = engagements.find(
@@ -447,11 +558,7 @@ export function openProjectDrawer({ project, mode, meta, engagements, onSaved, o
       if (!ph) return;
       ph.name = card.querySelector('.ph-name').value;
       ph.status = card.querySelector('.ph-status').value;
-      ph.progressPercent = Number(card.querySelector('.ph-pct').value) || 0;
-      ph.plannedStartDate = card.querySelector('.ph-pstart').value;
-      ph.plannedEndDate = card.querySelector('.ph-pend').value;
-      ph.actualStartDate = card.querySelector('.ph-astart').value;
-      ph.actualEndDate = card.querySelector('.ph-aend').value;
+      ph.progressPercent = card.querySelector('.ph-pct').value;
     });
 
     root.querySelectorAll('.milestone-card').forEach((card, idx) => {
@@ -470,6 +577,107 @@ export function openProjectDrawer({ project, mode, meta, engagements, onSaved, o
     root.querySelector('#project-drawer-backdrop').addEventListener('click', (e) => {
       if (e.target.id === 'project-drawer-backdrop') close();
     });
+
+    // Keep floating label notched state in sync on typing
+    root.querySelectorAll('.outlined-input, .outlined-textarea').forEach((inp) => {
+      inp.addEventListener('input', () => {
+        const wrapper = inp.closest('.outlined-field');
+        if (wrapper) wrapper.classList.toggle('has-value', Boolean(inp.value));
+      });
+    });
+
+    // Phase % Progress: block non-integer keystrokes & apply live #B00020 error state on invalid paste/value
+    const BLOCKED_PCT_KEYS = new Set(['.', ',', '-', '+', 'e', 'E']);
+    root.querySelectorAll('.ph-pct').forEach((inp) => {
+      inp.addEventListener('keydown', (e) => {
+        if (BLOCKED_PCT_KEYS.has(e.key)) {
+          e.preventDefault();
+        }
+      });
+
+      inp.addEventListener('input', () => {
+        const card = inp.closest('.phase-card');
+        if (!card) return;
+        const idx = Number(card.dataset.phaseIdx);
+        const ph = formState.phases[idx];
+        if (!ph) return;
+        ph.progressPercent = inp.value;
+
+        const wrapper = inp.closest('.outlined-field');
+        const helper = wrapper?.querySelector('.outlined-helper');
+        const valid = isValidWholePercent(inp.value);
+        if (!valid) {
+          fieldErrors[`phase_${idx}_pct`] = PHASE_PCT_ERROR_MSG;
+          wrapper?.classList.add('has-error');
+          inp.setAttribute('aria-invalid', 'true');
+          if (helper) {
+            helper.textContent = PHASE_PCT_ERROR_MSG;
+            helper.classList.add('is-error');
+            helper.setAttribute('role', 'alert');
+          }
+        } else {
+          delete fieldErrors[`phase_${idx}_pct`];
+          wrapper?.classList.remove('has-error');
+          inp.setAttribute('aria-invalid', 'false');
+          if (helper) {
+            helper.textContent = '';
+            helper.classList.remove('is-error');
+            helper.removeAttribute('role');
+          }
+        }
+      });
+    });
+
+    // Bind Date Range calendar popovers for Project & Phases
+    const getRangeById = (drId) => {
+      if (drId === 'proj-planned-range') {
+        return { startDate: formState.plannedStartDate, endDate: formState.plannedEndDate };
+      }
+      if (drId === 'proj-actual-range') {
+        return { startDate: formState.actualStartDate, endDate: formState.actualEndDate };
+      }
+      const mPlan = /^ph-planned-(\d+)$/.exec(drId);
+      if (mPlan) {
+        const ph = formState.phases[Number(mPlan[1])];
+        return ph ? { startDate: ph.plannedStartDate, endDate: ph.plannedEndDate } : null;
+      }
+      const mAct = /^ph-actual-(\d+)$/.exec(drId);
+      if (mAct) {
+        const ph = formState.phases[Number(mAct[1])];
+        return ph ? { startDate: ph.actualStartDate, endDate: ph.actualEndDate } : null;
+      }
+      return null;
+    };
+
+    const applyRangeById = (drId, { startDate, endDate }) => {
+      syncDomToState();
+      if (drId === 'proj-planned-range') {
+        formState.plannedStartDate = startDate;
+        formState.plannedEndDate = endDate;
+        delete fieldErrors.plannedRange;
+      } else if (drId === 'proj-actual-range') {
+        formState.actualStartDate = startDate;
+        formState.actualEndDate = endDate;
+        delete fieldErrors.actualRange;
+      } else {
+        const mPlan = /^ph-planned-(\d+)$/.exec(drId);
+        const mAct = /^ph-actual-(\d+)$/.exec(drId);
+        if (mPlan) {
+          const idx = Number(mPlan[1]);
+          formState.phases[idx].plannedStartDate = startDate;
+          formState.phases[idx].plannedEndDate = endDate;
+          delete fieldErrors[`phase_${idx}_plan`];
+        } else if (mAct) {
+          const idx = Number(mAct[1]);
+          formState.phases[idx].actualStartDate = startDate;
+          formState.phases[idx].actualEndDate = endDate;
+          delete fieldErrors[`phase_${idx}_act`];
+        }
+      }
+      render();
+    };
+
+    bindDateRangeControls(root, getRangeById, applyRangeById);
 
     // Inline Client Engagement combobox
     const engInput = root.querySelector('#f-eng');
@@ -499,6 +707,7 @@ export function openProjectDrawer({ project, mode, meta, engagements, onSaved, o
         opt.addEventListener('mousedown', (ev) => {
           ev.preventDefault();
           engInput.value = opt.dataset.engName;
+          engInput.closest('.outlined-field')?.classList.add('has-value');
           comboList.classList.add('hidden');
         });
       });
@@ -519,7 +728,7 @@ export function openProjectDrawer({ project, mode, meta, engagements, onSaved, o
       const hasPopulatedPhases =
         isEdit &&
         formState.phases.some(
-          (ph) => ph.progressPercent > 0 || ph.actualStartDate || ph.plannedStartDate
+          (ph) => Number(ph.progressPercent) > 0 || ph.actualStartDate || ph.plannedStartDate
         );
 
       const applyTemplate = () => {
@@ -550,7 +759,7 @@ export function openProjectDrawer({ project, mode, meta, engagements, onSaved, o
       }
     });
 
-    // Phase controls
+    // Phase controls (preserve scroll!)
     root.querySelector('#btn-add-phase').addEventListener('click', () => {
       syncDomToState();
       formState.phases.push({
@@ -560,7 +769,7 @@ export function openProjectDrawer({ project, mode, meta, engagements, onSaved, o
         plannedEndDate: formState.plannedEndDate || defaultEnd,
         actualStartDate: '',
         actualEndDate: '',
-        progressPercent: 0,
+        progressPercent: '0',
         status: 'Not Started',
       });
       render();
@@ -595,7 +804,7 @@ export function openProjectDrawer({ project, mode, meta, engagements, onSaved, o
       });
     });
 
-    // Milestone controls
+    // Milestone controls (preserve scroll!)
     root.querySelector('#btn-add-milestone').addEventListener('click', () => {
       syncDomToState();
       formState.milestones.push({
@@ -637,43 +846,46 @@ export function openProjectDrawer({ project, mode, meta, engagements, onSaved, o
       if (!formState.clientEngagementName.trim())
         fieldErrors.clientEngagement = 'Client Engagement is required.';
       if (!formState.projectOwner.trim()) fieldErrors.projectOwner = 'Project Owner / PM is required.';
-      if (!formState.plannedStartDate)
-        fieldErrors.plannedStartDate = 'Planned Start Date is required.';
-      if (!formState.plannedEndDate) fieldErrors.plannedEndDate = 'Planned End Date is required.';
-      if (
-        formState.plannedStartDate &&
-        formState.plannedEndDate &&
-        formState.plannedEndDate < formState.plannedStartDate
-      ) {
-        fieldErrors.plannedEndDate = 'End date cannot be earlier than start date.';
+      if (!formState.plannedStartDate || !formState.plannedEndDate) {
+        fieldErrors.plannedRange = 'Both Planned Start Date and Planned End Date are required.';
+      } else if (formState.plannedEndDate < formState.plannedStartDate) {
+        fieldErrors.plannedRange = 'End date cannot be earlier than start date.';
       }
-      if (
-        formState.actualStartDate &&
-        formState.actualEndDate &&
-        formState.actualEndDate < formState.actualStartDate
-      ) {
-        fieldErrors.actualEndDate = 'End date cannot be earlier than start date.';
-      }
-      if (
-        Number.isNaN(formState.progressPercent) ||
-        formState.progressPercent < 0 ||
-        formState.progressPercent > 100
-      ) {
-        fieldErrors.progressPercent = 'Progress must be between 0 and 100.';
+
+      if (isEdit) {
+        if (!formState.actualStartDate && formState.actualEndDate) {
+          fieldErrors.actualRange = 'Start Date is required when End Date is set.';
+        } else if (
+          formState.actualStartDate &&
+          formState.actualEndDate &&
+          formState.actualEndDate < formState.actualStartDate
+        ) {
+          fieldErrors.actualRange = 'End date cannot be earlier than start date.';
+        }
       }
 
       formState.phases.forEach((ph, idx) => {
-        if (!ph.name.trim()) fieldErrors[`phase_${idx}`] = 'Phase name is required.';
-        else if (!ph.plannedStartDate || !ph.plannedEndDate)
-          fieldErrors[`phase_${idx}`] = 'Phase Planned Start and End dates are required.';
-        else if (ph.plannedEndDate < ph.plannedStartDate)
-          fieldErrors[`phase_${idx}`] = 'Phase Planned End Date cannot be earlier than Planned Start Date.';
-        else if (ph.actualStartDate && ph.actualEndDate && ph.actualEndDate < ph.actualStartDate)
-          fieldErrors[`phase_${idx}`] = 'Phase Actual End Date cannot be earlier than Actual Start Date.';
+        if (!ph.name.trim()) fieldErrors[`phase_${idx}_name`] = 'Phase name is required.';
+        if (!isValidWholePercent(ph.progressPercent)) {
+          fieldErrors[`phase_${idx}_pct`] = PHASE_PCT_ERROR_MSG;
+        }
+        if (!ph.plannedStartDate || !ph.plannedEndDate) {
+          fieldErrors[`phase_${idx}_plan`] = 'Both Start and End dates are required.';
+        } else if (ph.plannedEndDate < ph.plannedStartDate) {
+          fieldErrors[`phase_${idx}_plan`] = 'End date cannot be earlier than start date.';
+        }
+        if (isEdit) {
+          if (!ph.actualStartDate && ph.actualEndDate) {
+            fieldErrors[`phase_${idx}_act`] = 'Start Date is required when End Date is set.';
+          } else if (ph.actualStartDate && ph.actualEndDate && ph.actualEndDate < ph.actualStartDate) {
+            fieldErrors[`phase_${idx}_act`] = 'End date cannot be earlier than start date.';
+          }
+        }
       });
 
       if (Object.keys(fieldErrors).length > 0) {
-        render();
+        topError = 'Please fix the highlighted errors before saving.';
+        render({ scrollToFirstError: true });
         return;
       }
 
@@ -690,18 +902,17 @@ export function openProjectDrawer({ project, mode, meta, engagements, onSaved, o
         ragHealth: formState.ragHealth,
         plannedStartDate: formState.plannedStartDate,
         plannedEndDate: formState.plannedEndDate,
-        actualStartDate: formState.actualStartDate || null,
-        actualEndDate: formState.actualEndDate || null,
-        progressPercent: formState.progressPercent,
+        actualStartDate: isEdit ? formState.actualStartDate || null : null,
+        actualEndDate: isEdit ? formState.actualEndDate || null : null,
         remarks: formState.remarks.trim() || null,
         phases: formState.phases.map((ph, idx) => ({
           name: ph.name.trim(),
           sortOrder: idx,
           plannedStartDate: ph.plannedStartDate,
           plannedEndDate: ph.plannedEndDate,
-          actualStartDate: ph.actualStartDate || null,
-          actualEndDate: ph.actualEndDate || null,
-          progressPercent: ph.progressPercent,
+          actualStartDate: isEdit ? ph.actualStartDate || null : null,
+          actualEndDate: isEdit ? ph.actualEndDate || null : null,
+          progressPercent: Number(String(ph.progressPercent).trim()),
           status: ph.status,
         })),
         milestones: formState.milestones
@@ -733,7 +944,7 @@ export function openProjectDrawer({ project, mode, meta, engagements, onSaved, o
           fieldErrors.projectCode = err.message;
         }
         topError = err.message || 'Unable to save project.';
-        render();
+        render({ scrollToFirstError: true });
       }
     });
   };
@@ -752,8 +963,8 @@ function renderReadOnlyDrawer(root, p) {
       (ph) => `
       <tr>
         <td>${escapeHtml(ph.name)}</td>
-        <td>${escapeHtml(ph.plannedStartDate)} → ${escapeHtml(ph.plannedEndDate)}</td>
-        <td>${ph.actualStartDate ? `${escapeHtml(ph.actualStartDate)} → ${escapeHtml(ph.actualEndDate || 'Ongoing')}` : '—'}</td>
+        <td>${escapeHtml(formatDateRangeDisplay(ph.plannedStartDate, ph.plannedEndDate, false))}</td>
+        <td>${escapeHtml(formatDateRangeDisplay(ph.actualStartDate, ph.actualEndDate, true) || '—')}</td>
         <td><span class="subtle-label ${statusBadgeClass(ph.status)}">${escapeHtml(ph.status)}</span></td>
         <td style="text-align:right;">${ph.progressPercent}%</td>
       </tr>`
@@ -789,9 +1000,9 @@ function renderReadOnlyDrawer(root, p) {
             <div class="def-item"><span class="def-label">Charging Type</span><span class="def-value">${escapeHtml(p.chargingType)}</span></div>
             <div class="def-item"><span class="def-label">Project Owner / PM</span><span class="def-value">${escapeHtml(p.projectOwner)}</span></div>
             <div class="def-item"><span class="def-label">Status / RAG</span><span class="def-value"><span class="subtle-label ${statusBadgeClass(p.status)}">${escapeHtml(p.status)}</span> ${ragBadgeHtml(p.ragHealth)}</span></div>
-            <div class="def-item"><span class="def-label">Planned Schedule</span><span class="def-value">${escapeHtml(p.plannedStartDate)} → ${escapeHtml(p.plannedEndDate)}</span></div>
-            <div class="def-item"><span class="def-label">Actual Schedule</span><span class="def-value">${p.actualStartDate ? `${escapeHtml(p.actualStartDate)} → ${escapeHtml(p.actualEndDate || 'Ongoing')}` : '—'}</span></div>
-            <div class="def-item"><span class="def-label">% Progress</span><span class="def-value">${p.progressPercent}%</span></div>
+            <div class="def-item"><span class="def-label">Planned Date Range</span><span class="def-value">${escapeHtml(formatDateRangeDisplay(p.plannedStartDate, p.plannedEndDate, false))}</span></div>
+            <div class="def-item"><span class="def-label">Actual Date Range</span><span class="def-value">${escapeHtml(formatDateRangeDisplay(p.actualStartDate, p.actualEndDate, true) || '—')}</span></div>
+            <div class="def-item"><span class="def-label">Project % Progress</span><span class="def-value">${p.progressPercent} %</span></div>
             <div class="def-item"><span class="def-label">Remarks</span><span class="def-value">${escapeHtml(p.remarks || '—')}</span></div>
           </div>
 
@@ -919,14 +1130,7 @@ export function openExcelImportModal({ onImported, onToast }) {
               </div>
             </div>
 
-            ${
-              serverErrorMessage
-                ? `<div class="error-banner" role="alert">
-                    <span style="color:var(--color-error);flex-shrink:0;">${Icons.error()}</span>
-                    <span><strong>${escapeHtml(serverErrorMessage)}</strong></span>
-                  </div>`
-                : ''
-            }
+            ${serverErrorMessage ? renderBannerAlert({ variant: 'error', message: serverErrorMessage }) : ''}
 
             ${
               rowErrors.length > 0

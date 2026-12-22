@@ -18,6 +18,7 @@ from ..domain import (
     SBUS,
     TECHNOLOGIES,
     build_default_phases,
+    calculate_project_progress,
     parse_iso_date,
 )
 from .project_service import AppError, _expand_planned_span, get_or_create_engagement_in_conn
@@ -713,6 +714,7 @@ def import_workbook(
             p_start, p_end = _expand_planned_span(
                 proj["plannedStartDate"], proj["plannedEndDate"], phases
             )
+            calc_progress = calculate_project_progress(phases)
             milestones = milestones_by_code.get(code_l, [])
 
             existing_row = conn.execute(
@@ -745,7 +747,7 @@ def import_workbook(
                         p_end,
                         proj["actualStartDate"],
                         proj["actualEndDate"],
-                        proj["progressPercent"],
+                        calc_progress,
                         proj["remarks"],
                         now,
                         project_id,
@@ -780,7 +782,7 @@ def import_workbook(
                         p_end,
                         proj["actualStartDate"],
                         proj["actualEndDate"],
-                        proj["progressPercent"],
+                        calc_progress,
                         proj["remarks"],
                         now,
                         now,
