@@ -1,4 +1,6 @@
+import { showToasterAlert } from './alerts.js';
 import { api, setRole } from './api.js';
+import { closeActiveDateRangePopover, isDateRangePopoverOpen } from './dateRange.js';
 import { buildDynamicFyOptions } from './fiscalYear.js';
 import { escapeHtml, renderGantt } from './gantt.js';
 import { Icons } from './icons.js';
@@ -36,15 +38,7 @@ let openPopoverKey = null;
 let searchTimer = null;
 
 function showToast(type, message) {
-  const container = document.getElementById('toast-container');
-  const el = document.createElement('div');
-  el.className = `toast toast-${type}`;
-  el.setAttribute('role', type === 'success' ? 'status' : 'alert');
-  const icon =
-    type === 'error' ? Icons.error() : type === 'warning' ? Icons.warning() : Icons.info();
-  el.innerHTML = `<span style="flex-shrink:0;">${icon}</span><span style="flex:1;">${escapeHtml(message)}</span>`;
-  container.appendChild(el);
-  setTimeout(() => el.remove(), 5000);
+  showToasterAlert({ variant: type, message });
 }
 
 function hydrateStaticIcons() {
@@ -419,6 +413,10 @@ function bindGlobalEvents() {
 
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
+      if (isDateRangePopoverOpen()) {
+        closeActiveDateRangePopover();
+        return;
+      }
       const cRoot = document.getElementById('confirm-root');
       const mRoot = document.getElementById('modal-root');
       if (cRoot.innerHTML) {

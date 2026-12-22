@@ -1,18 +1,19 @@
 from __future__ import annotations
 
+import math
 from datetime import date, timedelta
 from typing import Dict, List, Tuple
 
 TECHNOLOGIES: Tuple[str, ...] = ("AI", "Web", "RPA", "App", "Others")
 SBUS: Tuple[str, ...] = (
+    "CAMS",
     "CBPS",
-    "PGDC",
-    "GBS",
     "EUSS",
+    "GBS",
+    "PGDC",
     "R&D",
     "Tech Stack",
     "WTPS",
-    "CAMS",
 )
 CHARGING_TYPES: Tuple[str, ...] = ("Chargeback", "SHI", "SCR", "TBD")
 PROJECT_STATUSES: Tuple[str, ...] = (
@@ -29,10 +30,10 @@ ROLES: Tuple[str, ...] = ("admin", "viewer")
 STANDARD_SDLC_PHASES: Tuple[str, ...] = (
     "Initiation",
     "Requirements & Design",
-    "Build / Development",
-    "Testing / UAT",
+    "Build",
+    "UAT",
     "Deployment",
-    "Hypercare / Closure",
+    "Hypercare",
 )
 
 AI_LIFECYCLE_PHASES: Tuple[str, ...] = (
@@ -47,6 +48,14 @@ AI_LIFECYCLE_PHASES: Tuple[str, ...] = (
 
 def is_ai_technology(technology: str) -> bool:
     return technology == "AI"
+
+
+def calculate_project_progress(phases: List[Dict[str, object]]) -> int:
+    """Compute project % Progress as the half-up rounded simple average of phase % values (0 if no phases)."""
+    if not phases:
+        return 0
+    total = sum(int(p.get("progressPercent", 0) or 0) for p in phases)
+    return int(math.floor((total / len(phases)) + 0.5))
 
 
 def get_lifecycle_template(technology: str) -> Tuple[str, ...]:

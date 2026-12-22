@@ -9,6 +9,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from ..database import db_transaction, get_connection
 from ..domain import (
     build_default_phases,
+    calculate_project_progress,
     clean_display_name,
     normalize_engagement_name,
     parse_iso_date,
@@ -309,6 +310,7 @@ def create_project(payload: ProjectUpsertIn, db_path: Path | None = None) -> Dic
         p_start, p_end = _expand_planned_span(
             payload.plannedStartDate, payload.plannedEndDate, phases_data
         )
+        calc_progress = calculate_project_progress(phases_data)
 
         project_id = str(uuid.uuid4())
         now = _utc_now_iso()
@@ -337,7 +339,7 @@ def create_project(payload: ProjectUpsertIn, db_path: Path | None = None) -> Dic
                 p_end,
                 payload.actualStartDate,
                 payload.actualEndDate,
-                payload.progressPercent,
+                calc_progress,
                 payload.remarks,
                 now,
                 now,
@@ -428,6 +430,7 @@ def update_project(
             p_start, p_end = _expand_planned_span(
                 payload.plannedStartDate, payload.plannedEndDate, phases_data
             )
+            calc_progress = calculate_project_progress(phases_data)
         else:
             existing_phases = [
                 _row_to_phase(r)
@@ -438,6 +441,7 @@ def update_project(
             p_start, p_end = _expand_planned_span(
                 payload.plannedStartDate, payload.plannedEndDate, existing_phases
             )
+            calc_progress = calculate_project_progress(existing_phases)
 
         now = _utc_now_iso()
         conn.execute(
@@ -464,7 +468,7 @@ def update_project(
                 p_end,
                 payload.actualStartDate,
                 payload.actualEndDate,
-                payload.progressPercent,
+                calc_progress,
                 payload.remarks,
                 now,
                 project_id,

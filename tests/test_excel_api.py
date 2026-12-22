@@ -245,6 +245,19 @@ def test_all_or_nothing_validation_and_update_existing_toggle(client: TestClient
             "Done",
         ]
     )
+    wb_v2[SHEET_PHASES].append(
+        [
+            "UPD-01",
+            0,
+            "Delivery",
+            "2026-10-01",
+            "2026-12-31",
+            "2026-10-01",
+            "2026-12-20",
+            100,
+            "Completed",
+        ]
+    )
 
     # Default updateExisting=false -> blocked with 422
     blocked = client.post(
@@ -255,7 +268,7 @@ def test_all_or_nothing_validation_and_update_existing_toggle(client: TestClient
     )
     assert blocked.status_code == 422
 
-    # updateExisting=true -> updates cleanly
+    # updateExisting=true -> updates cleanly and rolls up phase % (100%)
     allowed = client.post(
         "/api/excel/import",
         headers=ADMIN,

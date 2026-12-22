@@ -6,6 +6,7 @@ from app.domain import (
     AI_LIFECYCLE_PHASES,
     STANDARD_SDLC_PHASES,
     build_default_phases,
+    calculate_project_progress,
     get_current_fiscal_year,
     get_fiscal_quarter,
     get_fiscal_year_bounds,
@@ -53,3 +54,22 @@ def test_lifecycle_templates():
 def test_engagement_normalization():
     assert normalize_engagement_name("  Acme   Corp ") == "acme corp"
     assert normalize_engagement_name("ACME CORP") == "acme corp"
+
+
+def test_calculate_project_progress_half_up_and_zero_phases():
+    assert calculate_project_progress([]) == 0
+    assert (
+        calculate_project_progress(
+            [{"progressPercent": 100}, {"progressPercent": 50}, {"progressPercent": 0}]
+        )
+        == 50
+    )
+    # Half-up parity with JS Math.round: (100 + 51) / 2 = 75.5 -> 76
+    assert calculate_project_progress([{"progressPercent": 100}, {"progressPercent": 51}]) == 76
+    # (100 + 50 + 50) / 3 = 66.666 -> 67
+    assert (
+        calculate_project_progress(
+            [{"progressPercent": 100}, {"progressPercent": 50}, {"progressPercent": 50}]
+        )
+        == 67
+    )
