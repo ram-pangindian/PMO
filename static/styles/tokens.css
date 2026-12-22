@@ -1,0 +1,60 @@
+/* Approved Design System Tokens (per designs/CR-001-design.md & Roles/UIUX/foundations/) */
+:root {
+  --font-family-base: 'Source Sans Pro', 'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif;
+
+  /* Brand & Accent */
+  --color-brand-primary: #5236AB;
+  --color-brand-primary-dark: #200A58;
+  --color-brand-primary-pressed: #3A2679;
+  --color-brand-primary-soft: #F2F1F9;
+  --color-brand-primary-200: #CBC3E6;
+  --color-brand-primary-100: #E6E3F3;
+  --color-brand-primary-500: #755EBC;
+  --color-brand-red: #E31937;
+  --color-gradient-brand: linear-gradient(90deg, #E31937 0%, #5236AB 100%);
+  --color-gradient-brand-v: linear-gradient(180deg, #E31937 0%, #5236AB 100%);
+
+  /* Surfaces */
+  --color-bg-canvas: #F6F7F7;
+  --color-bg-surface: #FFFFFF;
+  --color-bg-subtle: #F6F8F9;
+  --color-bg-phase: #FCFDFD;
+  --color-bg-legend: #F9FAFB;
+
+  /* Text */
+  --color-text-primary: #333333;
+  --color-text-strong: #1C1C1C;
+  --color-text-muted: #5C5C5C;
+  --color-text-disabled: #A8A8A8;
+
+  /* Borders */
+  --color-border-subtle: #EFEFEF;
+  --color-border-strong: #C0C0C0;
+  --color-border-input: #A8A8A8;
+
+  /* Semantic Status */
+  --color-success: #1AB977;
+  --color-success-dark: #18A86C;
+  --color-success-bg: #E8F8F1;
+  --color-warning: #F1A425;
+  --color-warning-dark: #AB741A;
+  --color-warning-bg: #FEF6E9;
+  --color-error: #B00020;
+  --color-error-dark: #610012;
+  --color-error-bg: #F7E6E9;
+
+  /* Subtle Label Backgrounds */
+  --color-badge-default-bg: #EFEFEF;
+  --color-badge-info-bg: #DEDAEC;
+  --color-badge-success-bg: #D6EEE4;
+  --color-badge-warning-bg: #F8ECD8;
+  --color-badge-error-bg: #ECD2D7;
+
+  /* Layout Metrics */
+  --header-height: 64px;
+  --rail-width: 64px;
+  --left-pane-width: 420px;
+  --radius-sm: 3px;
+  --radius-md: 4px;
+  --radius-pill: 9999px;
+}

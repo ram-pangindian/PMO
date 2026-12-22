@@ -1,0 +1,53 @@
+# Architecture Decision Records (ADR Log)
+
+*(Append-only log maintained by the Planner Agent. Do not delete prior entries.)*
+
+---
+
+## ADR-001: TypeScript Monorepo (`client/`, `server/`, `shared/`)
+- **Date:** `2026-12-22`
+- **Source CR:** `CR-001`
+- **Status:** `Accepted`
+- **Decision:** Structure the application as an npm workspace monorepo with `client/` (React 18 + TypeScript + Vite), `server/` (Node.js + Express + TypeScript), and `shared/` (domain types, enums, Fiscal Year calendar utilities, lifecycle templates, and Zod schemas).
+- **Rationale:** Sharing validation schemas, enum definitions, and Oct 1 – Sep 30 fiscal calendar logic across frontend and backend prevents rule drift and keeps unit testing fast and deterministic.
+- **Trade-offs / Alternatives:** Rejected Next.js full-stack to avoid framework coupling and keep REST API boundaries simple for future PMO platform integration.
+
+## ADR-002: SQLite Persistence via Prisma ORM
+- **Date:** `2026-12-22`
+- **Source CR:** `CR-001`
+- **Status:** `Accepted`
+- **Decision:** Use SQLite managed via Prisma ORM (`@prisma/client`) for relational storage of Projects, Lifecycle Phases, Milestones, and Client Engagements.
+- **Rationale:** Provides relational integrity (`onDelete: Cascade`, unique constraints), reproducible migrations, prebuilt Windows binaries (no native C++ compiler dependency), and atomic `prisma.$transaction` rollback required for all-or-nothing Excel imports (`FR-10`).
+- **Trade-offs / Alternatives:** Rejected JSON file storage (no atomic transactions) and `better-sqlite3` directly (native compilation risk on Windows). Can migrate Prisma datasource to PostgreSQL/SQL Server in a future platform CR with minimal code change.
+
+## ADR-003: Purpose-Built React Gantt Timeline Component
+- **Date:** `2026-12-22`
+- **Source CR:** `CR-001`
+- **Status:** `Accepted`
+- **Decision:** Build a custom React `GanttTimeline` component using CSS Grid/Flexbox and shared `ganttScale.ts` UTC date math rather than embedding a third-party Gantt library.
+- **Rationale:** `CR-001` explicitly excludes drag-and-drop rescheduling and task dependencies, while requiring custom Oct 1 – Sep 30 Fiscal Year (`FYXX`, `Q1`–`Q4`) headers, Planned vs. Actual dual bars, Milestone markers, grouping, and strict adherence to `Roles/UIUX/` design tokens.
+- **Trade-offs / Alternatives:** Rejected commercial libraries (DHTMLX, Bryntum) due to licensing and open-source widgets (Frappe Gantt) due to rigid styling and poor FY/dual-bar support.
+
+## ADR-004: `exceljs` for `.xlsx` Template, Import, and Export
+- **Date:** `2026-12-22`
+- **Source CR:** `CR-001`
+- **Status:** `Accepted`
+- **Decision:** Use `exceljs` on the backend for generating the 4-sheet `.xlsx` template (with `Reference` sheet dropdown validations), parsing uploaded `.xlsx` workbooks, and exporting filtered/full `.xlsx` workbooks.
+- **Rationale:** Actively maintained MIT-licensed library with native support for multi-sheet workbooks, data validations, and buffer streaming.
+- **Trade-offs / Alternatives:** Rejected SheetJS `xlsx` npm package due to unmaintained registry versions and missing validation/styling features in the free tier.
+
+## ADR-005: Header-Based Role Context (`X-PMO-Role`) Pending Platform SSO
+- **Date:** `2026-12-22`
+- **Source CR:** `CR-001`
+- **Status:** `Accepted`
+- **Decision:** Enforce `PMO Admin / Project Manager` vs. `Viewer / Executive` permissions via an `X-PMO-Role` request header checked by middleware (`403 Forbidden` on write/import endpoints for `viewer`), paired with a UI role-mode switcher in the App Shell header.
+- **Rationale:** Authentication/SSO is explicitly out of scope for `CR-001`, yet `AC-10` requires genuine read-only enforcement. Middleware enforcement ensures easy drop-in replacement when the PMO platform SSO CR introduces JWT/session claims.
+- **Trade-offs / Alternatives:** Rejected frontend-only button hiding because it leaves write APIs unprotected.
+
+## ADR-006: Pivot to Python 3.10 + FastAPI + SQLite + openpyxl + Vanilla ES Modules Frontend
+- **Date:** `2026-12-22`
+- **Source CR:** `CR-001`
+- **Status:** `Accepted` *(Supersedes `ADR-001`, `ADR-002`, `ADR-004`)*
+- **Decision:** Implement the backend in **Python 3.10** (isolated inside `.venv`) using **FastAPI + Uvicorn**, **SQLite (`sqlite3`)** with explicit atomic transactions, and **`openpyxl`** for 4-sheet `.xlsx` template/import/export. Serve the frontend directly from FastAPI (`static/`) using **Vanilla ES Modules + CSS Custom Properties** implementing `designs/CR-001-design.md` with zero Node.js build tooling required.
+- **Rationale:** Node.js / npm is not installed on the target workstation, whereas Python 3.10.6 is available natively. The Client approved pivoting to Python so the entire application and automated `pytest` test suite can build, run, and be verified locally without external runtime installation. All REST API contracts, 4-sheet `.xlsx` workbook schemas, Fiscal Year rules, and UI/UX specs remain 100% identical.
+- **Trade-offs / Alternatives:** Rejected requiring local Node.js installation or leaving code untested. Frontend uses crisp inline Fluent-style SVGs and pure CSS custom properties matching `Roles/UIUX/` tokens.
