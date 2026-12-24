@@ -475,3 +475,25 @@
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
 }
 
+
+/* CR-011: Deep-Focus Row Highlight from Projects "Jump to Gantt" */
+@keyframes ganttRowFocusFlash {
+  0% { background-color: var(--color-brand-primary-100); box-shadow: inset 3px 0 0 var(--color-brand-primary); }
+  35% { background-color: var(--color-brand-primary-soft); box-shadow: inset 3px 0 0 var(--color-brand-primary); }
+  65% { background-color: var(--color-brand-primary-100); box-shadow: inset 3px 0 0 var(--color-brand-primary); }
+  100% { background-color: var(--color-bg-surface); box-shadow: inset 3px 0 0 transparent; }
+}
+
+.gantt-project-row.gantt-row-highlight,
+.gantt-project-row.gantt-row-highlight .gantt-left-pane {
+  animation: ganttRowFocusFlash 2.4s ease-out 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gantt-project-row.gantt-row-highlight,
+  .gantt-project-row.gantt-row-highlight .gantt-left-pane {
+    animation: none;
+    background-color: var(--color-brand-primary-soft);
+    box-shadow: inset 3px 0 0 var(--color-brand-primary);
+  }
+}

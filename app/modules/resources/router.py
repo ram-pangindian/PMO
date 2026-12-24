@@ -18,6 +18,7 @@ def get_resources_dashboard(
     projectKey: Optional[str] = Query(default=None),
     issueType: Optional[str] = Query(default=None),
     search: Optional[str] = Query(default=None),
+    epicLink: Optional[str] = Query(default=None),
     epicExceptionsOnly: bool = Query(default=False),
 ) -> dict:
     return service.get_resources_dashboard(
@@ -27,6 +28,7 @@ def get_resources_dashboard(
         project_key=projectKey,
         issue_type=issueType,
         search=search,
+        epic_link=epicLink,
         epic_exceptions_only=epicExceptionsOnly,
     )
 

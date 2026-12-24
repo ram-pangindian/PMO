@@ -59,3 +59,22 @@
 - **Decision:** Compute `Project.progressPercent` automatically on the server (in `create_project`, `update_project`, and `import_workbook`) and mirror live in the Project modal as the simple arithmetic average of all lifecycle phases rounded **half-up** (`math.floor(avg + 0.5)` in Python, `Math.round(avg)` in JavaScript), defaulting to `0` when a project has `0` phases.
 - **Rationale:** Prevents project-level `% Progress` from drifting out of sync with lifecycle phases across UI edits and Excel imports, while guaranteeing exact integer parity between Python and JavaScript on `.5` midpoints (avoiding Python's built-in `round()` banker's rounding discrepancy).
 - **Trade-offs / Alternatives:** Rejected trusting client-submitted `progressPercent` (drift risk) and rejected duration-weighted averages (explicitly out of scope for `CR-002`).
+
+## ADR-008: Additive Generic Compliance KPI Contract & Canonical `(No Epic)` Filter Sentinel (CR-008)
+- **Date:** `2026-12-24`
+- **Decision:** Add `complianceIssueCount`, `complianceIssueHours`, and `complianceIssuePeople` to `GET /api/resources/dashboard` `kpis` alongside existing `epicException*` keys, and support `epicLink="(No Epic)"` mapped to SQL `TRIM(COALESCE(epic_link, '')) = ''`.
+- **Rationale:** Future-proofs the Resources **Compliance Issues** KPI card for additional compliance rules without breaking `CR-007` tests or API consumers, while keeping unassigned Epic drill-down unified under a single `epicLink` query parameter.
+
+## ADR-009: Time-Filter-Only Period Capacity & Distinct Logged-Day Capacity Contract (CR-009)
+- **Date:** `2026-12-24`
+- **Source CR:** `CR-009`
+- **Status:** `Accepted`
+- **Decision:** Split `get_resources_dashboard` SQL predicates into a time-filter-only scope (`fiscalYear`, `startDate`, `endDate`) for period capacity bounds (`MIN(work_date)`, `MAX(work_date)`) and per-person distinct logged days (`COUNT(DISTINCT work_date)` grouped by `username`), while extending each `byPerson` record additively with `loggedDays` and `loggedCapacityHours` and keeping `capacityHours` and `projectUtilizationPercent` unchanged.
+- **Rationale:** Prevents non-date filters (`search`, `epicLink`, `projectKey`, `issueType`) from shrinking period capacity or distorting `Project Utilization %`, guarantees accurate same-day deduplication in SQL, and preserves 100% backward compatibility for existing API consumers and `CR-007`/`CR-008` tests.
+
+## ADR-010: Hash Query-Param Deep-Focus Routing (`#/gantt?focus=<projectId>`) & Client-Side Projects Catalog Sorting/Pagination (CR-011)
+- **Date:** `2026-12-24`
+- **Source CR:** `CR-011`
+- **Status:** `Accepted`
+- **Decision:** Extend the lightweight hash router in `static/js/app.js` to parse URL query parameters (`#/<route>?key=val`) and pass `params` into `view.mount(container, ctx)` alongside `ctx.navigate(route, params)`, while implementing `#/projects` card-catalog sorting (`name_asc`, `start_asc`, `updated_desc`) and pagination (`12`/`24`/`48`) client-side over `GET /api/projects`.
+- **Rationale:** Enables stateless, URL-visible cross-module deep-links ("Jump to Gantt") without global mutable state or breaking module isolation; client-side sort and pagination over `GET /api/projects` reuses the exact existing filter and Excel export API contract with zero backend churn.

@@ -7,6 +7,13 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from app.core.database import db_transaction, get_connection
 from app.core.errors import AppError
+from app.core.fiscal_year import (
+    format_fiscal_year,
+    get_fiscal_year_bounds,
+    get_fiscal_year_number,
+    parse_fiscal_year,
+    parse_iso_date as _parse_iso_date,
+)
 from app.modules.resources.csv_service import parse_tempo_csv
 
 HOURS_PER_WEEKDAY = 8.0
@@ -14,25 +21,22 @@ HOURS_PER_WEEKDAY = 8.0
 
 def parse_iso_date(iso_str: str) -> date:
     try:
-        return datetime.strptime(iso_str.strip(), "%Y-%m-%d").date()
+        return _parse_iso_date(iso_str.strip())
     except ValueError as exc:
         raise AppError(400, f"Invalid date '{iso_str}'. Expected YYYY-MM-DD.", "INVALID_DATE") from exc
 
 
 def fiscal_year_for_date(iso_str: str) -> str:
-    d = parse_iso_date(iso_str)
-    fy_num = (d.year + 1) if d.month >= 10 else d.year
-    return f"FY{str(fy_num)[-2:]}"
+    return format_fiscal_year(get_fiscal_year_number(parse_iso_date(iso_str)))
 
 
 def fiscal_year_bounds(fy_label: str) -> Tuple[str, str]:
-    clean = fy_label.strip().upper()
-    if not clean.startswith("FY") or len(clean) not in (4, 6) or not clean[2:].isdigit():
-        raise AppError(400, f"Invalid fiscalYear '{fy_label}'. Expected e.g. FY27.", "INVALID_FILTER")
-    year_part = int(clean[2:])
-    end_year = (2000 + year_part) if year_part < 100 else year_part
-    start_year = end_year - 1
-    return f"{start_year:04d}-10-01", f"{end_year:04d}-09-30"
+    try:
+        fy_year = parse_fiscal_year(fy_label)
+    except ValueError as exc:
+        raise AppError(400, f"Invalid fiscalYear '{fy_label}'. Expected e.g. FY27.", "INVALID_FILTER") from exc
+    start_d, end_d = get_fiscal_year_bounds(fy_year)
+    return start_d.isoformat(), end_d.isoformat()
 
 
 def count_weekdays(start_iso: str, end_iso: str) -> int:
@@ -159,6 +163,7 @@ def get_resources_dashboard(
     project_key: Optional[str] = None,
     issue_type: Optional[str] = None,
     search: Optional[str] = None,
+    epic_link: Optional[str] = None,
     epic_exceptions_only: bool = False,
 ) -> Dict[str, Any]:
     if start_date:
@@ -198,20 +203,41 @@ def get_resources_dashboard(
 
         batch_count = conn.execute("SELECT COUNT(*) AS cnt FROM resource_import_batches").fetchone()["cnt"]
 
-        clauses: List[str] = []
-        params: List[Any] = []
+        time_clauses: List[str] = []
+        time_params: List[Any] = []
 
         if fiscal_year and fiscal_year.strip().lower() != "all":
             fy_start, fy_end = fiscal_year_bounds(fiscal_year)
-            clauses.append("work_date >= ? AND work_date <= ?")
-            params.extend([fy_start, fy_end])
+            time_clauses.append("work_date >= ? AND work_date <= ?")
+            time_params.extend([fy_start, fy_end])
 
         if start_date:
-            clauses.append("work_date >= ?")
-            params.append(start_date)
+            time_clauses.append("work_date >= ?")
+            time_params.append(start_date)
         if end_date:
-            clauses.append("work_date <= ?")
-            params.append(end_date)
+            time_clauses.append("work_date <= ?")
+            time_params.append(end_date)
+
+        time_where_sql = f"WHERE {' AND '.join(time_clauses)}" if time_clauses else ""
+
+        period_row = conn.execute(
+            f"SELECT MIN(work_date) AS min_d, MAX(work_date) AS max_d FROM resource_worklogs {time_where_sql}",
+            time_params,
+        ).fetchone()
+        period_min = period_row["min_d"]
+        period_max = period_row["max_d"]
+
+        logged_days_by_user: Dict[str, int] = {
+            r["username"]: int(r["logged_days"])
+            for r in conn.execute(
+                f"SELECT username, COUNT(DISTINCT work_date) AS logged_days "
+                f"FROM resource_worklogs {time_where_sql} GROUP BY username",
+                time_params,
+            ).fetchall()
+        }
+
+        clauses: List[str] = list(time_clauses)
+        params: List[Any] = list(time_params)
 
         if project_key and project_key.strip().lower() != "all":
             clauses.append("project_key = ?")
@@ -228,6 +254,14 @@ def get_resources_dashboard(
             )
             params.extend([q, q, q, q])
 
+        if epic_link is not None and epic_link.strip() != "":
+            clean_epic = epic_link.strip()
+            if clean_epic == "(No Epic)":
+                clauses.append("TRIM(COALESCE(epic_link, '')) = ''")
+            else:
+                clauses.append("TRIM(epic_link) = ?")
+                params.append(clean_epic)
+
         if epic_exceptions_only:
             clauses.append("is_epic_exception = 1")
 
@@ -239,16 +273,12 @@ def get_resources_dashboard(
     finally:
         conn.close()
 
-    # Determine active capacity date range
+    # Determine active capacity date range strictly from time filters (CR-009)
     if start_date and end_date:
         cap_min, cap_max = start_date, end_date
-    elif rows:
-        row_dates = [r["work_date"] for r in rows]
-        cap_min = start_date or min(row_dates)
-        cap_max = end_date or max(row_dates)
     else:
-        cap_min = start_date or stored_min
-        cap_max = end_date or stored_max
+        cap_min = start_date or period_min
+        cap_max = end_date or period_max
 
     weekdays = count_weekdays(cap_min, cap_max) if (cap_min and cap_max) else 0
     cap_per_person = round(weekdays * HOURS_PER_WEEKDAY, 2)
@@ -370,6 +400,8 @@ def get_resources_dashboard(
         p_hrs = round(rec["projectHours"], 2)
         b_hrs = round(rec["btlHours"], 2)
         t_hrs = round(rec["totalHours"], 2)
+        logged_days = logged_days_by_user.get(rec["username"], 0)
+        logged_cap_hrs = round(logged_days * HOURS_PER_WEEKDAY, 2)
         util_pct = round((p_hrs / cap_per_person) * 100.0, 1) if cap_per_person > 0 else 0.0
         by_person.append(
             {
@@ -378,6 +410,8 @@ def get_resources_dashboard(
                 "projectHours": p_hrs,
                 "btlHours": b_hrs,
                 "totalHours": t_hrs,
+                "loggedDays": logged_days,
+                "loggedCapacityHours": logged_cap_hrs,
                 "capacityHours": cap_per_person,
                 "projectUtilizationPercent": util_pct,
                 "utilizationBand": utilization_band(util_pct),
@@ -445,6 +479,9 @@ def get_resources_dashboard(
             "totalCapacityHours": total_capacity,
             "projectUtilizationPercent": team_util_pct,
             "utilizationBand": utilization_band(team_util_pct),
+            "complianceIssueCount": len(exceptions),
+            "complianceIssuePeople": len(epic_exception_users),
+            "complianceIssueHours": round(epic_exception_hours, 2),
             "epicExceptionCount": len(exceptions),
             "epicExceptionPeople": len(epic_exception_users),
             "epicExceptionHours": round(epic_exception_hours, 2),

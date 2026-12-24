@@ -1,6 +1,6 @@
 import { showToasterAlert } from '../../shared/alerts.js';
 import { closeActiveDateRangePopover, isDateRangePopoverOpen } from '../../shared/dateRange.js';
-import { buildDynamicFyOptions } from '../../shared/fiscalYear.js';
+import { buildDynamicFyOptions, formatFyLabel, getFiscalYearNumber } from '../../shared/fiscalYear.js';
 import { Icons } from '../../shared/icons.js';
 import { escapeHtml } from '../../shared/ui.js';
 import { projectsApi } from '../projects/api.js';
@@ -101,6 +101,7 @@ export function createGanttView() {
   let rootContainer = null;
   let openPopoverKey = null;
   let searchTimer = null;
+  let focusTimer = null;
   let cleanups = [];
   let mounted = false;
 
@@ -509,6 +510,75 @@ export function createGanttView() {
     );
   };
 
+  const applyDeepFocus = async (focusId) => {
+    // Clear conflicting non-FY filters & grouping so target row is never hidden
+    state.filters.search = '';
+    state.filters.sbu = [];
+    state.filters.technology = [];
+    state.filters.chargingType = [];
+    state.filters.clientEngagementId = [];
+    state.filters.status = [];
+    state.filters.ragHealth = [];
+    state.groupBy = 'none';
+    state.collapsedGroups.clear();
+
+    const searchInput = q('#search-input');
+    const searchClear = q('#search-clear');
+    const groupSelect = q('#group-select');
+    if (searchInput) searchInput.value = '';
+    if (searchClear) searchClear.classList.add('hidden');
+    if (groupSelect) groupSelect.value = 'none';
+    renderMultiFilters();
+
+    await loadProjects();
+    if (!mounted) return;
+
+    if (!state.projects.some((p) => p.id === focusId)) {
+      const allRes = await projectsApi.getProjects({ fiscalYear: 'ALL' });
+      if (!mounted) return;
+      const target = (allRes.projects || []).find((p) => p.id === focusId);
+      if (target) {
+        const targetFy = target.plannedStartDate
+          ? formatFyLabel(getFiscalYearNumber(target.plannedStartDate))
+          : 'ALL';
+        state.filters.fiscalYear = targetFy;
+        renderFySelect();
+        await loadProjects();
+        if (!mounted) return;
+        if (!state.projects.some((p) => p.id === focusId)) {
+          state.filters.fiscalYear = 'ALL';
+          renderFySelect();
+          await loadProjects();
+          if (!mounted) return;
+        }
+      }
+    }
+
+    requestAnimationFrame(() => {
+      if (!mounted || !rootContainer) return;
+      const safeId = typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(focusId) : focusId;
+      const row = rootContainer.querySelector(`.gantt-project-row[data-project-id="${safeId}"]`);
+      if (row) {
+        const reducedMotion =
+          typeof window.matchMedia === 'function' &&
+          window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        row.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'center' });
+        row.querySelector('.project-title-btn')?.focus({ preventScroll: true });
+        row.classList.remove('gantt-row-highlight');
+        void row.offsetWidth;
+        row.classList.add('gantt-row-highlight');
+        clearTimeout(focusTimer);
+        focusTimer = setTimeout(() => {
+          row.classList.remove('gantt-row-highlight');
+        }, 2500);
+      }
+    });
+
+    if (window.location.hash.includes('?')) {
+      window.history.replaceState(null, '', '#/gantt');
+    }
+  };
+
   return {
     id: 'gantt',
 
@@ -533,7 +603,11 @@ export function createGanttView() {
         if (!mounted) return;
         renderFySelect();
         renderMultiFilters();
-        await loadProjects();
+        if (ctx?.params?.focus) {
+          await applyDeepFocus(ctx.params.focus);
+        } else {
+          await loadProjects();
+        }
       } catch (err) {
         if (mounted) {
           state.loading = false;
@@ -552,6 +626,8 @@ export function createGanttView() {
     unmount() {
       mounted = false;
       clearTimeout(searchTimer);
+      clearTimeout(focusTimer);
+      focusTimer = null;
       closeActiveDateRangePopover();
       for (const fn of cleanups) fn();
       cleanups = [];

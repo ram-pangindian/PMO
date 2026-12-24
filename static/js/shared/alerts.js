@@ -32,7 +32,7 @@ export function renderBannerAlert({ variant = 'info', message, dismissible = fal
 }
 
 /**
- * Displays a Timed Top-Right Message-Only Toaster Alert (Pattern #3 in alerts.md:
+ * Displays a Timed Bottom-Right Message-Only Toaster Alert (Pattern #3 in alerts.md:
  * no heading, no circular badge) with hover/focus timer pause and instant dismiss.
  */
 export function showToasterAlert(variantOrOpts, maybeMessage) {

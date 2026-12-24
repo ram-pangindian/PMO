@@ -52,6 +52,9 @@ def test_import_sample_tempo_csv_accuracy_btl_and_epic_exceptions(client: TestCl
     assert kpis["epicExceptionCount"] == 4
     assert kpis["epicExceptionPeople"] == 1
     assert kpis["epicExceptionHours"] == 10.0
+    assert kpis["complianceIssueCount"] == 4
+    assert kpis["complianceIssuePeople"] == 1
+    assert kpis["complianceIssueHours"] == 10.0
 
     # AC-3: All 4 Epic exceptions on PHAUTODEV-14760 by Vizconde, Jhimwell G
     exceptions = dash["exceptions"]
@@ -152,3 +155,217 @@ def test_resources_rbac_and_validation_errors(client: TestClient):
     )
     assert bad_val.status_code == 422
     assert client.get("/api/resources/dashboard", headers=VIEWER).json()["totalStoredRows"] == 0
+
+
+def test_combined_fiscal_year_and_date_range_filters(client: TestClient):
+    # CR-008 AC-1: combined fiscalYear + startDate + endDate + malformed date handling
+    assert _upload_sample(client).status_code == 200
+
+    res = client.get(
+        "/api/resources/dashboard?fiscalYear=FY27&startDate=2026-12-01&endDate=2026-12-02",
+        headers=VIEWER,
+    )
+    assert res.status_code == 200
+    data = res.json()
+    assert 0 < data["filteredRows"] < 275
+    assert data["activeDateRange"]["minDate"] == "2026-12-01"
+    assert data["activeDateRange"]["maxDate"] == "2026-12-02"
+    assert data["activeDateRange"]["weekdays"] == 2
+    assert data["activeDateRange"]["capacityHoursPerPerson"] == 16.0
+
+    non_overlap = client.get(
+        "/api/resources/dashboard?fiscalYear=FY26&startDate=2026-12-01&endDate=2026-12-02",
+        headers=VIEWER,
+    )
+    assert non_overlap.status_code == 200
+    empty_data = non_overlap.json()
+    assert empty_data["filteredRows"] == 0
+    assert empty_data["byPerson"] == []
+    assert empty_data["kpis"]["totalHours"] == 0.0
+    assert empty_data["kpis"]["complianceIssueCount"] == 0
+
+    single_date = client.get(
+        "/api/resources/dashboard?startDate=2026-12-03",
+        headers=VIEWER,
+    )
+    assert single_date.status_code == 200
+    assert single_date.json()["filteredRows"] > 0
+
+    bad_date = client.get(
+        "/api/resources/dashboard?startDate=[object Object]",
+        headers=VIEWER,
+    )
+    assert bad_date.status_code == 400
+    assert bad_date.json()["code"] == "INVALID_DATE"
+
+
+def test_epic_link_filter_named_and_no_epic_with_combined_filters(client: TestClient):
+    # CR-008 AC-3: named Epic and (No Epic) drill-down preserving other active filters
+    assert _upload_sample(client).status_code == 200
+    base = client.get("/api/resources/dashboard", headers=VIEWER).json()
+
+    named_epics = [e for e in base["byEpic"] if e["epicLink"] != "(No Epic)"]
+    assert len(named_epics) > 0
+    target_epic = named_epics[0]["epicLink"]
+
+    res_named = client.get(
+        "/api/resources/dashboard",
+        params={"epicLink": target_epic},
+        headers=VIEWER,
+    )
+    assert res_named.status_code == 200
+    named_data = res_named.json()
+    assert named_data["filteredRows"] > 0
+    assert all(e["epicLink"] == target_epic for e in named_data["byEpic"])
+    assert len(named_data["byPerson"]) > 0
+
+    res_no_epic = client.get(
+        "/api/resources/dashboard",
+        params={"epicLink": "(No Epic)"},
+        headers=VIEWER,
+    )
+    assert res_no_epic.status_code == 200
+    no_epic_data = res_no_epic.json()
+    assert no_epic_data["filteredRows"] > 0
+    assert all(e["epicLink"] == "(No Epic)" for e in no_epic_data["byEpic"])
+
+    res_combined = client.get(
+        "/api/resources/dashboard",
+        params={
+            "fiscalYear": "FY27",
+            "startDate": "2026-12-01",
+            "endDate": "2026-12-02",
+            "epicLink": "(No Epic)",
+        },
+        headers=VIEWER,
+    )
+    assert res_combined.status_code == 200
+    combined_data = res_combined.json()
+    assert combined_data["filteredRows"] <= no_epic_data["filteredRows"]
+    assert all(e["epicLink"] == "(No Epic)" for e in combined_data["byEpic"])
+
+
+def test_period_capacity_consistency_and_logged_day_capacity_under_non_date_filters(client: TestClient):
+    # CR-009 AC-1, AC-2, AC-3: Period capacity stays anchored at 40h under non-date filters,
+    # same-day entries deduplicate to 1 logged day, and loggedDays stays scoped to the active time period.
+    csv_body = (
+        "Issue Key,Hours,Work date,Username,Full name,Issue Type,Project Key,Epic Link\n"
+        "PROJ-1,4,2026-11-30,katada@cgi.com,Katada Test,Task,PHAUTODEV,Epic-Alpha\n"
+        "PROJ-2,4,2026-11-30,katada@cgi.com,Katada Test,Task,PHAUTODEV,Epic-Alpha\n"
+        "PROJ-1,8,2026-12-01,katada@cgi.com,Katada Test,Task,PHAUTODEV,Epic-Alpha\n"
+        "PROJ-1,8,2026-12-02,katada@cgi.com,Katada Test,Task,PHAUTODEV,Epic-Alpha\n"
+        "PROJ-1,8,2026-12-03,katada@cgi.com,Katada Test,Task,PHAUTODEV,Epic-Alpha\n"
+        "PROJ-3,8,2026-11-30,fullweek@cgi.com,Full Week,Task,PHAUTODEV,Epic-Alpha\n"
+        "PROJ-3,8,2026-12-01,fullweek@cgi.com,Full Week,Task,PHAUTODEV,Epic-Alpha\n"
+        "PROJ-3,8,2026-12-02,fullweek@cgi.com,Full Week,Task,PHAUTODEV,Epic-Alpha\n"
+        "PROJ-3,8,2026-12-03,fullweek@cgi.com,Full Week,Task,PHAUTODEV,Epic-Alpha\n"
+        "BTL-1,8,2026-12-04,fullweek@cgi.com,Full Week,Below The Line,PHAUTODEV,\n"
+    ).encode("utf-8")
+
+    up = client.post(
+        "/api/resources/import",
+        headers=ADMIN,
+        files={"file": ("cr009_partial_week.csv", csv_body, "text/csv")},
+    )
+    assert up.status_code == 200
+
+    by_search = client.get("/api/resources/dashboard", params={"search": "Katada"}, headers=VIEWER).json()
+    assert by_search["activeDateRange"]["minDate"] == "2026-11-30"
+    assert by_search["activeDateRange"]["maxDate"] == "2026-12-04"
+    assert by_search["activeDateRange"]["weekdays"] == 5
+    assert by_search["activeDateRange"]["capacityHoursPerPerson"] == 40.0
+    assert by_search["kpis"]["totalCapacityHours"] == 40.0
+    assert by_search["kpis"]["projectUtilizationPercent"] == 80.0
+    assert len(by_search["byPerson"]) == 1
+    katada = by_search["byPerson"][0]
+    assert katada["loggedDays"] == 4
+    assert katada["loggedCapacityHours"] == 32.0
+    assert katada["capacityHours"] == 40.0
+    assert katada["projectHours"] == 32.0
+    assert katada["projectUtilizationPercent"] == 80.0
+    assert katada["utilizationBand"] == "healthy"
+
+    for params in (
+        {"epicLink": "Epic-Alpha"},
+        {"issueType": "Task"},
+        {"projectKey": "PHAUTODEV", "epicLink": "Epic-Alpha"},
+    ):
+        filtered = client.get("/api/resources/dashboard", params=params, headers=VIEWER).json()
+        assert filtered["activeDateRange"]["weekdays"] == 5
+        assert filtered["activeDateRange"]["capacityHoursPerPerson"] == 40.0
+        people_by_user = {p["username"]: p for p in filtered["byPerson"]}
+        assert people_by_user["katada@cgi.com"]["loggedDays"] == 4
+        assert people_by_user["katada@cgi.com"]["loggedCapacityHours"] == 32.0
+        assert people_by_user["katada@cgi.com"]["capacityHours"] == 40.0
+        assert people_by_user["katada@cgi.com"]["projectUtilizationPercent"] == 80.0
+        assert people_by_user["fullweek@cgi.com"]["loggedDays"] == 5
+        assert people_by_user["fullweek@cgi.com"]["loggedCapacityHours"] == 40.0
+        assert people_by_user["fullweek@cgi.com"]["capacityHours"] == 40.0
+        assert people_by_user["fullweek@cgi.com"]["projectUtilizationPercent"] == 80.0
+
+    no_match = client.get("/api/resources/dashboard", params={"search": "nonexistent-user"}, headers=VIEWER).json()
+    assert no_match["filteredRows"] == 0
+    assert no_match["byPerson"] == []
+    assert no_match["activeDateRange"]["weekdays"] == 5
+    assert no_match["activeDateRange"]["capacityHoursPerPerson"] == 40.0
+
+
+def test_capacity_edge_cases_weekend_zero_weekday_range_and_time_filters(client: TestClient):
+    # CR-009 AC-3, AC-4: Weekend worklogs (loggedDays > weekdays), 0-weekday explicit range,
+    # explicit date range, and empty Fiscal Year capacity evaluation.
+    csv_body = (
+        "Issue Key,Hours,Work date,Username,Full name,Issue Type,Project Key,Epic Link\n"
+        "PROJ-1,8,2026-11-30,weekend@cgi.com,Weekend Logger,Task,PHAUTODEV,Epic-Beta\n"
+        "PROJ-1,8,2026-12-01,weekend@cgi.com,Weekend Logger,Task,PHAUTODEV,Epic-Beta\n"
+        "PROJ-1,8,2026-12-02,weekend@cgi.com,Weekend Logger,Task,PHAUTODEV,Epic-Beta\n"
+        "PROJ-1,8,2026-12-03,weekend@cgi.com,Weekend Logger,Task,PHAUTODEV,Epic-Beta\n"
+        "PROJ-1,8,2026-12-04,weekend@cgi.com,Weekend Logger,Task,PHAUTODEV,Epic-Beta\n"
+        "PROJ-1,8,2026-12-05,weekend@cgi.com,Weekend Logger,Task,PHAUTODEV,Epic-Beta\n"
+    ).encode("utf-8")
+
+    up = client.post(
+        "/api/resources/import",
+        headers=ADMIN,
+        files={"file": ("cr009_weekend.csv", csv_body, "text/csv")},
+    )
+    assert up.status_code == 200
+
+    full = client.get("/api/resources/dashboard", headers=VIEWER).json()
+    assert full["activeDateRange"]["weekdays"] == 5
+    assert full["activeDateRange"]["capacityHoursPerPerson"] == 40.0
+    person = full["byPerson"][0]
+    assert person["loggedDays"] == 6
+    assert person["loggedCapacityHours"] == 48.0
+    assert person["capacityHours"] == 40.0
+    assert person["projectUtilizationPercent"] == 120.0
+    assert person["utilizationBand"] == "over"
+
+    wknd_only = client.get(
+        "/api/resources/dashboard",
+        params={"startDate": "2026-12-05", "endDate": "2026-12-06"},
+        headers=VIEWER,
+    ).json()
+    assert wknd_only["activeDateRange"]["weekdays"] == 0
+    assert wknd_only["activeDateRange"]["capacityHoursPerPerson"] == 0.0
+    assert wknd_only["kpis"]["projectUtilizationPercent"] == 0.0
+    wknd_person = wknd_only["byPerson"][0]
+    assert wknd_person["loggedDays"] == 1
+    assert wknd_person["loggedCapacityHours"] == 8.0
+    assert wknd_person["capacityHours"] == 0.0
+    assert wknd_person["projectUtilizationPercent"] == 0.0
+
+    mid_week = client.get(
+        "/api/resources/dashboard",
+        params={"startDate": "2026-12-01", "endDate": "2026-12-03"},
+        headers=VIEWER,
+    ).json()
+    assert mid_week["activeDateRange"]["weekdays"] == 3
+    assert mid_week["activeDateRange"]["capacityHoursPerPerson"] == 24.0
+    assert mid_week["byPerson"][0]["loggedDays"] == 3
+    assert mid_week["byPerson"][0]["loggedCapacityHours"] == 24.0
+
+    empty_fy = client.get("/api/resources/dashboard", params={"fiscalYear": "FY26"}, headers=VIEWER).json()
+    assert empty_fy["filteredRows"] == 0
+    assert empty_fy["activeDateRange"]["weekdays"] == 0
+    assert empty_fy["activeDateRange"]["capacityHoursPerPerson"] == 0.0
+    assert empty_fy["kpis"]["totalCapacityHours"] == 0.0

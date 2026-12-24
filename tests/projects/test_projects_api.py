@@ -354,7 +354,7 @@ def test_frontend_static_and_meta_endpoints(client: TestClient):
 
     index_res = client.get("/")
     assert index_res.status_code == 200
-    assert "PMO GANTT TRACKER" in index_res.text
+    assert "PMO Platform" in index_res.text
     assert "no-cache" in index_res.headers.get("cache-control", "")
 
 
@@ -391,3 +391,93 @@ def test_reject_non_integer_and_out_of_range_phase_progress(client: TestClient):
         assert res.status_code == 400
 
 
+
+
+def test_cancelled_project_status_crud_meta_and_filtering(client: TestClient):
+    # CR-011 AC-6: "Cancelled" status supported globally, shown by default, and filterable
+    meta = client.get("/api/meta", headers=VIEWER)
+    assert meta.status_code == 200
+    assert "Cancelled" in meta.json()["statuses"]
+
+    c_res = client.post(
+        "/api/projects",
+        headers=ADMIN,
+        json={
+            "projectCode": "PRJ-CAN-01",
+            "projectName": "Cancelled Initiative",
+            "technology": "Web",
+            "sbu": "CBPS",
+            "clientEngagementName": "Omega Corp",
+            "chargingType": "TBD",
+            "projectOwner": "PM Lead",
+            "status": "Cancelled",
+            "ragHealth": "Amber",
+            "plannedStartDate": "2026-10-01",
+            "plannedEndDate": "2027-01-31",
+            "phases": [
+                {
+                    "name": "Initiation",
+                    "sortOrder": 0,
+                    "plannedStartDate": "2026-10-01",
+                    "plannedEndDate": "2027-01-31",
+                    "progressPercent": 10,
+                    "status": "Cancelled",
+                }
+            ],
+        },
+    )
+    assert c_res.status_code == 201
+    c_proj = c_res.json()
+    assert c_proj["status"] == "Cancelled"
+    assert c_proj["phases"][0]["status"] == "Cancelled"
+
+    active_res = client.post(
+        "/api/projects",
+        headers=ADMIN,
+        json={
+            "projectCode": "PRJ-ACT-02",
+            "projectName": "Active Portal",
+            "technology": "AI",
+            "sbu": "GBS",
+            "clientEngagementName": "Omega Corp",
+            "chargingType": "SHI",
+            "projectOwner": "PM Lead",
+            "status": "In Progress",
+            "ragHealth": "Green",
+            "plannedStartDate": "2026-11-01",
+            "plannedEndDate": "2027-03-31",
+        },
+    )
+    assert active_res.status_code == 201
+    active_proj = active_res.json()
+
+    # Shown by default in unfiltered list
+    all_list = client.get("/api/projects", headers=VIEWER).json()
+    assert all_list["totalCount"] == 2
+    assert len(all_list["projects"]) == 2
+
+    # Filtered strictly to Cancelled
+    only_cancelled = client.get("/api/projects?status=Cancelled", headers=VIEWER).json()
+    assert [p["projectCode"] for p in only_cancelled["projects"]] == ["PRJ-CAN-01"]
+
+    # Transition active project to Cancelled via PUT
+    upd = client.put(
+        f"/api/projects/{active_proj['id']}",
+        headers=ADMIN,
+        json={
+            "projectCode": "PRJ-ACT-02",
+            "projectName": "Active Portal",
+            "technology": "AI",
+            "sbu": "GBS",
+            "clientEngagementId": active_proj["clientEngagementId"],
+            "chargingType": "SHI",
+            "projectOwner": "PM Lead",
+            "status": "Cancelled",
+            "ragHealth": "Red",
+            "plannedStartDate": "2026-11-01",
+            "plannedEndDate": "2027-03-31",
+            "phases": active_proj["phases"],
+        },
+    )
+    assert upd.status_code == 200
+    assert upd.json()["status"] == "Cancelled"

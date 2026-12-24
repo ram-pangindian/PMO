@@ -30,12 +30,6 @@ function bandMeta(band) {
   return { label: 'Under-utilized', cls: 'res-band-under', badge: 'badge-warning' };
 }
 
-function formatDateSpan(minDate, maxDate) {
-  if (!minDate && !maxDate) return 'No data';
-  if (minDate === maxDate) return minDate;
-  return `${minDate} – ${maxDate}`;
-}
-
 export const resourcesView = {
   id: 'resources',
   _container: null,
@@ -53,7 +47,7 @@ export const resourcesView = {
     projectKey: 'all',
     issueType: 'all',
     search: '',
-    epicExceptionsOnly: false,
+    epicLink: '',
   },
 
   mount(container, ctx) {
@@ -112,17 +106,10 @@ export const resourcesView = {
   },
 
   _renderHeader(isAdmin, data) {
-    const range = data?.activeDateRange;
-    const rangeLabel =
-      range?.minDate && range?.maxDate
-        ? `${formatDateSpan(range.minDate, range.maxDate)} · ${range.weekdays} weekday${range.weekdays === 1 ? '' : 's'} · ${fmtHours(range.capacityHoursPerPerson)}h/person`
-        : 'Actuals Only · 40h/week standard capacity';
-
     return `
       <div class="res-header">
         <div class="res-header-left">
           <h2 class="res-page-title">Resources &amp; Utilization</h2>
-          <span class="subtle-label badge-info res-window-pill">${escapeHtml(rangeLabel)}</span>
         </div>
         <div class="res-header-actions">
           ${
@@ -151,7 +138,7 @@ export const resourcesView = {
       f.projectKey !== 'all' ||
       f.issueType !== 'all' ||
       f.search ||
-      f.epicExceptionsOnly;
+      Boolean(f.epicLink);
 
     return `
       <section class="res-filter-bar" aria-label="Resources filters">
@@ -218,9 +205,6 @@ export const resourcesView = {
         </div>
 
         <div class="res-filter-actions">
-          <button type="button" id="res-epic-toggle" class="res-toggle-chip ${f.epicExceptionsOnly ? 'active' : ''}" aria-pressed="${f.epicExceptionsOnly ? 'true' : 'false'}">
-            ${Icons.warning()} Epic Exceptions Only
-          </button>
           ${
             hasActiveFilters
               ? `<button type="button" id="res-reset-filters" class="btn btn-label btn-sm res-reset-btn">${Icons.reset()} Reset</button>`
@@ -230,15 +214,38 @@ export const resourcesView = {
       </section>`;
   },
 
+  _renderActiveEpicChip() {
+    const epic = this._filters.epicLink;
+    if (!epic) return '';
+    const safeEpic = escapeHtml(epic);
+    return `
+      <div class="res-active-chips-row" role="region" aria-label="Active Epic filter">
+        <span class="res-active-chips-label">Active filter:</span>
+        <button
+          type="button"
+          id="res-epic-chip"
+          class="ds-filter-chip is-selected"
+          title="Epic: ${safeEpic}"
+          aria-label="Remove Epic filter: ${safeEpic}"
+        >
+          <span class="ds-filter-chip-label">Epic: ${safeEpic}</span>
+          <span class="ds-filter-chip-close" aria-hidden="true">${Icons.dismiss()}</span>
+        </button>
+      </div>`;
+  },
+
   _renderComplianceBanner(kpis) {
-    if (!kpis || kpis.epicExceptionCount <= 0) return '';
+    const issueCount = kpis?.complianceIssueCount ?? kpis?.epicExceptionCount ?? 0;
+    const issueHours = kpis?.complianceIssueHours ?? kpis?.epicExceptionHours ?? 0;
+    const issuePeople = kpis?.complianceIssuePeople ?? kpis?.epicExceptionPeople ?? 0;
+    if (!kpis || issueCount <= 0) return '';
     return `
       <div class="res-compliance-banner" role="alert">
         <div class="res-compliance-left">
           <span class="res-compliance-icon" aria-hidden="true">${Icons.warning()}</span>
           <div>
             <strong>Compliance Alert:</strong>
-            ${kpis.epicExceptionCount} time ${kpis.epicExceptionCount === 1 ? 'entry' : 'entries'} (${fmtHours(kpis.epicExceptionHours)} h) logged directly on <code>Epic</code> tickets by ${kpis.epicExceptionPeople} ${kpis.epicExceptionPeople === 1 ? 'resource' : 'resources'}.
+            ${issueCount} time ${issueCount === 1 ? 'entry' : 'entries'} (${fmtHours(issueHours)} h) logged directly on <code>Epic</code> tickets by ${issuePeople} ${issuePeople === 1 ? 'resource' : 'resources'}.
           </div>
         </div>
         <button type="button" class="btn btn-danger-outline btn-sm" id="res-jump-exceptions">View Exceptions</button>
@@ -247,7 +254,10 @@ export const resourcesView = {
 
   _renderKpis(kpis, range) {
     const band = bandMeta(kpis.utilizationBand);
-    const hasExc = kpis.epicExceptionCount > 0;
+    const issueCount = kpis.complianceIssueCount ?? kpis.epicExceptionCount ?? 0;
+    const issueHours = kpis.complianceIssueHours ?? kpis.epicExceptionHours ?? 0;
+    const issuePeople = kpis.complianceIssuePeople ?? kpis.epicExceptionPeople ?? 0;
+    const hasIssues = issueCount > 0;
     return `
       <section class="res-kpi-grid" aria-label="Resources KPI Summary">
         <article class="res-kpi-card">
@@ -277,16 +287,17 @@ export const resourcesView = {
           <div class="res-kpi-sub">${kpis.btlRowCount} entries · Holidays / Leaves / Overhead</div>
         </article>
 
-        <article class="res-kpi-card ${hasExc ? 'res-kpi-danger' : 'res-kpi-ok'}">
-          <div class="res-kpi-label">Epic Exceptions</div>
-          <div class="res-kpi-value">${kpis.epicExceptionCount}</div>
-          <div class="res-kpi-sub">${hasExc ? `${fmtHours(kpis.epicExceptionHours)} h · ${kpis.epicExceptionPeople} resource${kpis.epicExceptionPeople === 1 ? '' : 's'}` : 'No Epic clocking violations'}</div>
+        <article class="res-kpi-card ${hasIssues ? 'res-kpi-danger' : 'res-kpi-ok'}">
+          <div class="res-kpi-label">Compliance Issues</div>
+          <div class="res-kpi-value">${issueCount}</div>
+          <div class="res-kpi-sub">${hasIssues ? `${issueCount} ${issueCount === 1 ? 'issue' : 'issues'} · ${fmtHours(issueHours)} h · ${issuePeople} ${issuePeople === 1 ? 'resource' : 'resources'}` : 'No compliance issues'}</div>
         </article>
       </section>`;
   },
 
   _renderPeopleTab() {
     const people = this._sortedPeople();
+    const periodWeekdays = Number(this._data?.activeDateRange?.weekdays || 0);
     const sortArrow = (k) => (this._sortKey === k ? (this._sortDir === 'asc' ? ' ▲' : ' ▼') : '');
     if (!people.length) {
       return '<div class="res-empty-inline">No worklogs match the current filters.</div>';
@@ -300,7 +311,7 @@ export const resourcesView = {
               <th class="num" aria-sort="${this._ariaSort('projectHours')}"><button type="button" class="res-sort-btn" data-sort="projectHours">Project Hrs${sortArrow('projectHours')}</button></th>
               <th class="num" aria-sort="${this._ariaSort('btlHours')}"><button type="button" class="res-sort-btn" data-sort="btlHours">Below The Line${sortArrow('btlHours')}</button></th>
               <th class="num" aria-sort="${this._ariaSort('totalHours')}"><button type="button" class="res-sort-btn" data-sort="totalHours">Total Hrs${sortArrow('totalHours')}</button></th>
-              <th class="num" aria-sort="${this._ariaSort('capacityHours')}"><button type="button" class="res-sort-btn" data-sort="capacityHours">Capacity${sortArrow('capacityHours')}</button></th>
+              <th class="num" aria-sort="${this._ariaSort('loggedCapacityHours')}"><button type="button" class="res-sort-btn" data-sort="loggedCapacityHours" title="Sort by logged-day capacity">Capacity${sortArrow('loggedCapacityHours')}</button></th>
               <th class="res-util-col" aria-sort="${this._ariaSort('projectUtilizationPercent')}"><button type="button" class="res-sort-btn" data-sort="projectUtilizationPercent">Project Utilization${sortArrow('projectUtilizationPercent')}</button></th>
               <th class="num" aria-sort="${this._ariaSort('epicExceptionCount')}"><button type="button" class="res-sort-btn" data-sort="epicExceptionCount">Exceptions${sortArrow('epicExceptionCount')}</button></th>
             </tr>
@@ -311,6 +322,22 @@ export const resourcesView = {
                 const b = bandMeta(p.utilizationBand);
                 const barWidth = Math.min(100, Math.max(0, p.projectUtilizationPercent));
                 const ariaMax = Math.max(100, Math.ceil(p.projectUtilizationPercent));
+                const loggedDays = Number(p.loggedDays || 0);
+                const loggedCap = Number(p.loggedCapacityHours ?? 0);
+                const periodCap = Number(p.capacityHours ?? 0);
+                const isZero = loggedCap === 0 && periodCap === 0;
+                const isPartial = periodCap > 0 && loggedCap < periodCap;
+                const isAbove = loggedCap > periodCap;
+                const capStateCls = [
+                  'res-cap-cell',
+                  isZero ? 'is-zero' : '',
+                  isPartial ? 'is-partial' : '',
+                  isAbove ? 'is-above' : '',
+                ]
+                  .filter(Boolean)
+                  .join(' ');
+                const tooltipText = `${loggedDays} of ${periodWeekdays} ${periodWeekdays === 1 ? 'weekday' : 'weekdays'} with entries`;
+                const ariaLabel = `Logged capacity ${fmtHours(loggedCap)} hours of ${fmtHours(periodCap)} hours period capacity (${tooltipText})`;
                 return `
                   <tr>
                     <td>
@@ -320,7 +347,9 @@ export const resourcesView = {
                     <td class="num"><strong>${fmtHours(p.projectHours)} h</strong></td>
                     <td class="num res-muted-cell">${fmtHours(p.btlHours)} h</td>
                     <td class="num">${fmtHours(p.totalHours)} h</td>
-                    <td class="num res-muted-cell">${fmtHours(p.capacityHours)} h</td>
+                    <td class="num">
+                      <span class="${capStateCls}" tabindex="0" title="${escapeHtml(tooltipText)}" aria-label="${escapeHtml(ariaLabel)}">${isPartial ? '<span class="res-cap-dot" aria-hidden="true"></span>' : ''}<span class="res-cap-logged">${fmtHours(loggedCap)}h</span><span class="res-cap-sep" aria-hidden="true">/</span><span class="res-cap-period">${fmtHours(periodCap)}h</span></span>
+                    </td>
                     <td>
                       <div class="res-util-cell">
                         <div class="res-util-top">
@@ -372,10 +401,29 @@ export const resourcesView = {
               </thead>
               <tbody>
                 ${byEpic
-                  .map(
-                    (e) => `
+                  .map((e) => {
+                    const isNoEpic = e.epicLink === '(No Epic)';
+                    const isActiveEpic = this._filters.epicLink === e.epicLink;
+                    const btnClasses = [
+                      'res-epic-link-btn',
+                      isNoEpic ? 'is-no-epic' : '',
+                      isActiveEpic ? 'is-active-epic' : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' ');
+                    const ariaLabel = isNoEpic
+                      ? 'Filter Utilization by Person by worklogs with no Epic'
+                      : `Filter Utilization by Person by Epic: ${e.epicLink}`;
+                    return `
                   <tr>
-                    <td>${e.epicLink === '(No Epic)' ? '<span class="res-muted-italic">(No Epic)</span>' : escapeHtml(e.epicLink)}</td>
+                    <td>
+                      <button
+                        type="button"
+                        class="${btnClasses}"
+                        data-epic-link="${escapeHtml(e.epicLink)}"
+                        aria-label="${escapeHtml(ariaLabel)}"
+                      >${escapeHtml(e.epicLink)}</button>
+                    </td>
                     <td><span class="subtle-label badge-default">${escapeHtml(e.projectKey)}</span></td>
                     <td class="num">${e.resourceCount}</td>
                     <td class="num">${fmtHours(e.projectHours)} h</td>
@@ -387,8 +435,8 @@ export const resourcesView = {
                         <span>${fmtPct(e.sharePercent)}</span>
                       </div>
                     </td>
-                  </tr>`
-                  )
+                  </tr>`;
+                  })
                   .join('')}
               </tbody>
             </table>
@@ -540,6 +588,7 @@ export const resourcesView = {
     }
 
     const kpis = data.kpis;
+    const issueCount = kpis.complianceIssueCount ?? kpis.epicExceptionCount ?? 0;
     let tabBody = '';
     if (this._activeTab === 'people') tabBody = this._renderPeopleTab();
     else if (this._activeTab === 'effort') tabBody = this._renderEffortTab(data);
@@ -549,6 +598,7 @@ export const resourcesView = {
       <div class="res-workspace">
         ${this._renderHeader(isAdmin, data)}
         ${this._renderFilters(data)}
+        ${this._renderActiveEpicChip()}
         ${this._renderComplianceBanner(kpis)}
         ${this._renderKpis(kpis, data.activeDateRange)}
 
@@ -560,8 +610,8 @@ export const resourcesView = {
             <button type="button" role="tab" id="res-tab-effort" aria-controls="res-tabpanel" class="res-tab-btn ${this._activeTab === 'effort' ? 'active' : ''}" data-tab="effort" aria-selected="${this._activeTab === 'effort'}" tabindex="${this._activeTab === 'effort' ? '0' : '-1'}">
               Effort by Epic &amp; Project <span class="res-tab-count">${data.byEpic.length}</span>
             </button>
-            <button type="button" role="tab" id="res-tab-exceptions" aria-controls="res-tabpanel" class="res-tab-btn ${this._activeTab === 'exceptions' ? 'active' : ''} ${kpis.epicExceptionCount > 0 ? 'has-alert' : ''}" data-tab="exceptions" aria-selected="${this._activeTab === 'exceptions'}" tabindex="${this._activeTab === 'exceptions' ? '0' : '-1'}">
-              Compliance Exceptions <span class="res-tab-count">${kpis.epicExceptionCount}</span>
+            <button type="button" role="tab" id="res-tab-exceptions" aria-controls="res-tabpanel" class="res-tab-btn ${this._activeTab === 'exceptions' ? 'active' : ''} ${issueCount > 0 ? 'has-alert' : ''}" data-tab="exceptions" aria-selected="${this._activeTab === 'exceptions'}" tabindex="${this._activeTab === 'exceptions' ? '0' : '-1'}">
+              Compliance Exceptions <span class="res-tab-count">${issueCount}</span>
             </button>
           </div>
           <div class="res-tab-content" role="tabpanel" id="res-tabpanel" aria-labelledby="res-tab-${this._activeTab}">
@@ -609,8 +659,8 @@ export const resourcesView = {
     const projEl = this._container.querySelector('#res-project-select');
     const typeEl = this._container.querySelector('#res-type-select');
     const searchEl = this._container.querySelector('#res-search-input');
-    const epicBtn = this._container.querySelector('#res-epic-toggle');
     const resetBtn = this._container.querySelector('#res-reset-filters');
+    const epicChip = this._container.querySelector('#res-epic-chip');
     const jumpBtn = this._container.querySelector('#res-jump-exceptions');
 
     fyEl?.addEventListener('change', (e) => {
@@ -632,10 +682,18 @@ export const resourcesView = {
       if (this._searchTimer) clearTimeout(this._searchTimer);
       this._searchTimer = setTimeout(() => this._loadData(), 280);
     });
-    epicBtn?.addEventListener('click', () => {
-      this._filters.epicExceptionsOnly = !this._filters.epicExceptionsOnly;
-      if (this._filters.epicExceptionsOnly) this._activeTab = 'exceptions';
-      this._loadData();
+    const clearEpicFilter = () => {
+      this._filters.epicLink = '';
+      this._loadData().then(() => {
+        this._container?.querySelector(`#res-tab-${this._activeTab}`)?.focus();
+      });
+    };
+    epicChip?.addEventListener('click', clearEpicFilter);
+    epicChip?.addEventListener('keydown', (e) => {
+      if (e.key === 'Backspace' || e.key === 'Delete') {
+        e.preventDefault();
+        clearEpicFilter();
+      }
     });
     resetBtn?.addEventListener('click', () => {
       this._filters = {
@@ -645,7 +703,7 @@ export const resourcesView = {
         projectKey: 'all',
         issueType: 'all',
         search: '',
-        epicExceptionsOnly: false,
+        epicLink: '',
       };
       this._loadData();
     });
@@ -657,7 +715,7 @@ export const resourcesView = {
     bindDateRangeControls(
       this._container,
       () => ({ startDate: this._filters.startDate, endDate: this._filters.endDate }),
-      (_id, startDate, endDate) => {
+      (_id, { startDate, endDate } = {}) => {
         this._filters.startDate = startDate || '';
         this._filters.endDate = endDate || '';
         this._loadData();
@@ -698,6 +756,16 @@ export const resourcesView = {
           this._sortDir = key === 'fullName' ? 'asc' : 'desc';
         }
         this._render();
+      });
+    });
+
+    this._container.querySelectorAll('.res-epic-link-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const epicValue = btn.dataset.epicLink || '';
+        if (!epicValue) return;
+        this._filters.epicLink = epicValue;
+        this._activeTab = 'people';
+        this._loadData();
       });
     });
   },

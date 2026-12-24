@@ -1,11 +1,12 @@
-// Crisp Fluent-style inline SVG icons matching designs/CR-001-design.md
+// Crisp Fluent-style inline SVG icons matching docs/modules/projects/CR-001-design.md
 
 const svg = (paths, size = 16) =>
   `<svg width="${size}" height="${size}" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">${paths}</svg>`;
 
 export const Icons = {
   menu: () => svg('<path d="M3 5h14M3 10h14M3 15h14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>', 20),
-  gantt: () => svg('<rect x="3" y="4" width="7" height="3" rx="1" fill="currentColor"/><rect x="6" y="8.5" width="9" height="3" rx="1" fill="currentColor"/><rect x="10" y="13" width="7" height="3" rx="1" fill="currentColor"/>', 20),
+  projects: (size = 20) => svg('<rect x="3" y="3" width="6" height="6" rx="1.4" stroke="currentColor" stroke-width="1.5"/><rect x="11" y="3" width="6" height="6" rx="1.4" stroke="currentColor" stroke-width="1.5"/><rect x="3" y="11" width="6" height="6" rx="1.4" stroke="currentColor" stroke-width="1.5"/><rect x="11" y="11" width="6" height="6" rx="1.4" stroke="currentColor" stroke-width="1.5"/>', size),
+  gantt: (size = 20) => svg('<rect x="3" y="4" width="7" height="3" rx="1" fill="currentColor"/><rect x="6" y="8.5" width="9" height="3" rx="1" fill="currentColor"/><rect x="10" y="13" width="7" height="3" rx="1" fill="currentColor"/>', size),
   shield: () => svg('<path d="M10 2.5L4 5v4.5c0 3.7 2.6 6.8 6 8 3.4-1.2 6-4.3 6-8V5l-6-2.5z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><circle cx="10" cy="9.5" r="1.5" fill="currentColor"/>', 16),
   eye: () => svg('<path d="M2.5 10s3-5 7.5-5 7.5 5 7.5 5-3 5-7.5 5-7.5-5-7.5-5z" stroke="currentColor" stroke-width="1.5"/><circle cx="10" cy="10" r="2.2" stroke="currentColor" stroke-width="1.5"/>', 16),
   search: () => svg('<circle cx="9" cy="9" r="5.5" stroke="currentColor" stroke-width="1.6"/><path d="M13.2 13.2L17 17" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>', 16),

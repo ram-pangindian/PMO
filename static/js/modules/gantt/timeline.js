@@ -6,7 +6,9 @@ function actualBarTone(status, plannedEnd, actualEnd, todayIso) {
   if (status === 'Delayed') return 'delay';
   if (status === 'At Risk') return 'risk';
   const effectiveEnd = actualEnd || todayIso;
-  if (plannedEnd && effectiveEnd > plannedEnd && status !== 'Completed') return 'delay';
+  if (plannedEnd && effectiveEnd > plannedEnd && status !== 'Completed' && status !== 'Cancelled') {
+    return 'delay';
+  }
   return 'ok';
 }
 

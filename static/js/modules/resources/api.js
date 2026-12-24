@@ -10,7 +10,7 @@ export function fetchResourcesDashboard(filters = {}) {
   if (filters.projectKey && filters.projectKey !== 'all') qs.set('projectKey', filters.projectKey);
   if (filters.issueType && filters.issueType !== 'all') qs.set('issueType', filters.issueType);
   if (filters.search) qs.set('search', filters.search);
-  if (filters.epicExceptionsOnly) qs.set('epicExceptionsOnly', 'true');
+  if (filters.epicLink) qs.set('epicLink', filters.epicLink);
   const query = qs.toString();
   return apiFetch(`/api/resources/dashboard${query ? `?${query}` : ''}`);
 }

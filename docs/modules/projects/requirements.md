@@ -89,3 +89,8 @@ A web-based Gantt chart module designed to track PMO projects and their lifecycl
 - `CR-004` (`AC-1` – `AC-5`): [docs/change-requests/CR-004.md](../../change-requests/CR-004.md)
 - `CR-005` (`AC-1` – `AC-5`): [docs/change-requests/CR-005.md](../../change-requests/CR-005.md)
 - `CR-006` (`AC-1` – `AC-5`): [docs/change-requests/CR-006.md](../../change-requests/CR-006.md)
+
+## CR-011 — Projects Card Catalog Module, Default Landing Page & "Cancelled" Status (2026-12-24)
+- `#/projects` is the default landing route and first item in `.nav-rail` (followed by `#/gantt` and `#/resources`).
+- Displays a responsive `4 × 3` desktop (`2-col` tablet, `1-col` mobile) equal-height card grid with `4px` top RAG border + RAG subtle badge, full filter toolbar defaulting Fiscal Year to `"All FYs"`, Sort selector (`Project Name A–Z`, `Planned Start Date`, `Recently Updated`), Pagination bar (`12`/`24`/`48` items per page), reused Project Details/Edit drawer and Excel Import/Export, and **"Jump to Gantt"** deep-focus navigation (`#/gantt?focus=<projectId>`).
+- Added `"Cancelled"` to global `PROJECT_STATUSES` across UI, filters, `/api/meta`, and Excel template/import/export (shown by default).

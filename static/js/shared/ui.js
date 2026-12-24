@@ -20,6 +20,8 @@ export function statusBadgeClass(status) {
       return 'badge-warning';
     case 'Delayed':
       return 'badge-error';
+    case 'Cancelled':
+      return 'badge-cancelled';
     default:
       return 'badge-default';
   }

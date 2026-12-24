@@ -325,3 +325,70 @@ def test_export_filtered_all_and_empty(client: TestClient):
     wb_all = openpyxl.load_workbook(io.BytesIO(all_res.content))
     rows_all = list(wb_all[SHEET_PROJECTS].iter_rows(min_row=2, values_only=True))
     assert len(rows_all) == 2
+
+
+def test_cancelled_status_excel_template_import_and_export(client: TestClient):
+    # CR-011 AC-6: "Cancelled" included in template Reference sheet, importable, and exportable
+    tpl_res = client.get("/api/projects/excel/template", headers=ADMIN)
+    assert tpl_res.status_code == 200
+    tpl_wb = openpyxl.load_workbook(io.BytesIO(tpl_res.content))
+    ref_statuses = [
+        cell.value for cell in tpl_wb[SHEET_REFERENCE]["D"] if cell.value is not None
+    ]
+    assert "Cancelled" in ref_statuses
+
+    wb = create_base_workbook()
+    wb[SHEET_PROJECTS].append(
+        [
+            "IMP-CAN-01",
+            "Cancelled Excel Project",
+            "Web",
+            "CBPS",
+            "Excel Client",
+            "Chargeback",
+            "PM Excel",
+            "Cancelled",
+            "Amber",
+            "2026-10-01",
+            "2027-01-31",
+            "",
+            "",
+            0,
+            "Terminated scope",
+        ]
+    )
+    wb[SHEET_PHASES].append(
+        [
+            "IMP-CAN-01",
+            0,
+            "Initiation",
+            "2026-10-01",
+            "2027-01-31",
+            "",
+            "",
+            0,
+            "Cancelled",
+        ]
+    )
+
+    imp = client.post(
+        "/api/projects/excel/import",
+        headers=ADMIN,
+        files={"file": ("cancelled.xlsx", wb_to_bytes(wb), XLSX_MIME)},
+    )
+    assert imp.status_code == 200
+    assert imp.json()["created"] == 1
+
+    projects = client.get("/api/projects?status=Cancelled", headers=VIEWER).json()["projects"]
+    assert len(projects) == 1
+    assert projects[0]["status"] == "Cancelled"
+    assert projects[0]["phases"][0]["status"] == "Cancelled"
+
+    exp = client.get("/api/projects/excel/export?scope=filtered&status=Cancelled", headers=VIEWER)
+    assert exp.status_code == 200
+    exp_wb = openpyxl.load_workbook(io.BytesIO(exp.content))
+    p_rows = list(exp_wb[SHEET_PROJECTS].iter_rows(min_row=2, values_only=True))
+    ph_rows = list(exp_wb[SHEET_PHASES].iter_rows(min_row=2, values_only=True))
+    assert len(p_rows) == 1
+    assert p_rows[0][7] == "Cancelled"
+    assert ph_rows[0][8] == "Cancelled"

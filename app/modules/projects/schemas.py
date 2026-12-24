@@ -16,7 +16,7 @@ TechnologyLiteral = Literal["AI", "Web", "RPA", "App", "Others"]
 SbuLiteral = Literal["CBPS", "PGDC", "GBS", "EUSS", "R&D", "Tech Stack", "WTPS", "CAMS"]
 ChargingTypeLiteral = Literal["Chargeback", "SHI", "SCR", "TBD"]
 StatusLiteral = Literal[
-    "Not Started", "In Progress", "At Risk", "Delayed", "Completed", "On Hold"
+    "Not Started", "In Progress", "At Risk", "Delayed", "Completed", "On Hold", "Cancelled"
 ]
 RagLiteral = Literal["Green", "Amber", "Red"]
 

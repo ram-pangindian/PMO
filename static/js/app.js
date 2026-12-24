@@ -2,11 +2,13 @@
 
 import { getRole, setRole } from './shared/api.js';
 import { Icons } from './shared/icons.js';
+import { projectsView } from './modules/projects/view.js';
 import { ganttView } from './modules/gantt/view.js';
 import { resourcesView } from './modules/resources/view.js';
 
-const DEFAULT_ROUTE = 'gantt';
+const DEFAULT_ROUTE = 'projects';
 const routeRegistry = new Map([
+  [projectsView.id, projectsView],
   [ganttView.id, ganttView],
   [resourcesView.id, resourcesView],
 ]);
@@ -21,19 +23,23 @@ export function registerRoute(routeId, view) {
   routeRegistry.set(routeId, view);
 }
 
-function parseRouteFromHash(hash) {
-  const cleaned = String(hash || '')
-    .replace(/^#\/?/, '')
-    .split(/[?#]/)[0]
-    .trim()
-    .toLowerCase();
-  if (cleaned && routeRegistry.has(cleaned)) {
-    return cleaned;
+function parseHashLocation(hash) {
+  const stripped = String(hash || '').replace(/^#\/?/, '');
+  const qIdx = stripped.indexOf('?');
+  const routePart = (qIdx >= 0 ? stripped.slice(0, qIdx) : stripped).trim().toLowerCase();
+  const rawQuery = qIdx >= 0 ? stripped.slice(qIdx + 1) : '';
+  const isKnown = Boolean(routePart && routeRegistry.has(routePart));
+  const routeId = isKnown ? routePart : DEFAULT_ROUTE;
+  const params = {};
+  if (isKnown && rawQuery) {
+    const sp = new URLSearchParams(rawQuery);
+    for (const [k, v] of sp.entries()) params[k] = v;
   }
-  return DEFAULT_ROUTE;
+  return { routeId, params, rawQuery: isKnown ? rawQuery : '' };
 }
 
 const ROUTE_TITLES = {
+  projects: 'PMO PROJECTS',
   gantt: 'PMO GANTT TRACKER',
   resources: 'PMO RESOURCES & UTILIZATION',
 };
@@ -60,10 +66,11 @@ function updateHeaderRoleUI(role) {
   avatar.title = isAdmin ? 'PMO Admin / Project Manager' : 'Viewer / Executive';
 }
 
-function mountRoute(routeId) {
+function mountRoute(routeId, params = {}) {
   const nextView = routeRegistry.get(routeId) || routeRegistry.get(DEFAULT_ROUTE);
   if (!nextView) return;
-  if (activeRouteId === nextView.id && activeView === nextView) return;
+  const hasParams = Object.keys(params).length > 0;
+  if (activeRouteId === nextView.id && activeView === nextView && !hasParams) return;
 
   if (activeView && typeof activeView.unmount === 'function') {
     activeView.unmount();
@@ -76,24 +83,29 @@ function mountRoute(routeId) {
   const mainEl = document.getElementById('main-content');
   const ctx = {
     getRole,
-    navigate: (targetRoute) => {
-      window.location.hash = `#/${targetRoute}`;
+    params,
+    navigate: (targetRoute, targetParams = {}) => {
+      const qs = new URLSearchParams(
+        Object.entries(targetParams).filter(([, v]) => v !== undefined && v !== null && v !== '')
+      ).toString();
+      window.location.hash = qs ? `#/${targetRoute}?${qs}` : `#/${targetRoute}`;
     },
   };
   nextView.mount(mainEl, ctx);
 }
 
 function syncRouteWithHash() {
-  const resolved = parseRouteFromHash(window.location.hash);
-  const expectedHash = `#/${resolved}`;
+  const { routeId, params, rawQuery } = parseHashLocation(window.location.hash);
+  const expectedHash = rawQuery ? `#/${routeId}?${rawQuery}` : `#/${routeId}`;
   if (window.location.hash !== expectedHash) {
     window.history.replaceState(null, '', expectedHash);
   }
-  mountRoute(resolved);
+  mountRoute(routeId, params);
 }
 
 function initShell() {
   document.getElementById('mobile-nav-toggle').innerHTML = Icons.menu();
+  document.getElementById('nav-projects-link').innerHTML = `${Icons.projects()}<span class="nav-item-label">Projects</span>`;
   document.getElementById('nav-gantt-link').innerHTML = `${Icons.gantt()}<span class="nav-item-label">Project Gantt Tracker</span>`;
   document.getElementById('nav-resources-link').innerHTML = `${Icons.users(20)}<span class="nav-item-label">Resources &amp; Utilization</span>`;
   updateHeaderRoleUI(getRole());

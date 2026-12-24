@@ -1,0 +1,813 @@
+// Projects Module Card Catalog View (#/projects) — CR-011
+
+import { showToasterAlert } from '../../shared/alerts.js';
+import { closeActiveDateRangePopover, isDateRangePopoverOpen } from '../../shared/dateRange.js';
+import { buildDynamicFyOptions } from '../../shared/fiscalYear.js';
+import { Icons } from '../../shared/icons.js';
+import { escapeHtml, ragBadgeHtml, statusBadgeClass } from '../../shared/ui.js';
+import { projectsApi } from './api.js';
+import { openExcelImportModal, openProjectDrawer } from './modals.js';
+
+const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+function formatShortDate(iso) {
+  if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso || '—';
+  const [y, m, d] = iso.split('-').map(Number);
+  return `${SHORT_MONTHS[m - 1]} ${String(d).padStart(2, '0')}, ${y}`;
+}
+
+function sortProjects(list, sortBy) {
+  const copy = [...list];
+  if (sortBy === 'start_asc') {
+    copy.sort(
+      (a, b) =>
+        (a.plannedStartDate || '').localeCompare(b.plannedStartDate || '') ||
+        (a.projectName || '').localeCompare(b.projectName || '', undefined, { sensitivity: 'base' })
+    );
+  } else if (sortBy === 'updated_desc') {
+    copy.sort(
+      (a, b) =>
+        (b.updatedAt || b.createdAt || '').localeCompare(a.updatedAt || a.createdAt || '') ||
+        (a.projectName || '').localeCompare(b.projectName || '', undefined, { sensitivity: 'base' })
+    );
+  } else {
+    copy.sort(
+      (a, b) =>
+        (a.projectName || '').localeCompare(b.projectName || '', undefined, { sensitivity: 'base' }) ||
+        (a.projectCode || '').localeCompare(b.projectCode || '')
+    );
+  }
+  return copy;
+}
+
+function createWorkspaceMarkup() {
+  return `
+    <div class="prj-workspace" id="prj-workspace">
+      <div id="prj-error-banner"></div>
+
+      <!-- 2-Row Workspace Toolbar Card -->
+      <section class="toolbar-card prj-toolbar" aria-label="Projects catalog controls">
+        <div class="toolbar-row toolbar-row-1">
+          <div class="search-box" role="search">
+            <span class="search-icon" id="prj-search-icon" aria-hidden="true"></span>
+            <input
+              type="text"
+              id="prj-search-input"
+              class="search-input"
+              placeholder="Search code, project, client, or owner..."
+              aria-label="Search projects by code, name, client engagement, or owner"
+            />
+            <button type="button" class="search-clear hidden" id="prj-search-clear" aria-label="Clear search"></button>
+          </div>
+          <div class="toolbar-actions">
+            <div class="export-menu-wrap">
+              <button type="button" class="btn btn-outline btn-sm" id="prj-btn-export-trigger" aria-haspopup="menu" aria-expanded="false"></button>
+              <div class="dropdown-popover export-popover hidden" id="prj-export-popover" role="menu" aria-label="Export to Excel options">
+                <button type="button" class="popover-item" role="menuitem" id="prj-btn-export-filtered">
+                  <span class="popover-item-title">Export Filtered View</span>
+                  <span class="popover-item-sub" id="prj-export-filtered-count">0 matching project(s)</span>
+                </button>
+                <button type="button" class="popover-item" role="menuitem" id="prj-btn-export-all">
+                  <span class="popover-item-title">Export All Projects</span>
+                  <span class="popover-item-sub" id="prj-export-all-count">0 total project(s)</span>
+                </button>
+              </div>
+            </div>
+            <button type="button" class="btn btn-outline btn-sm" id="prj-btn-import-excel"></button>
+            <button type="button" class="btn btn-primary btn-sm" id="prj-btn-new-project"></button>
+          </div>
+        </div>
+
+        <div class="toolbar-row toolbar-row-2">
+          <div class="filter-cluster" id="prj-filter-cluster">
+            <label for="prj-fy-select" class="sr-only">Fiscal Year</label>
+            <select id="prj-fy-select" class="toolbar-select" aria-label="Filter by Fiscal Year"></select>
+
+            <div class="multi-filter-wrap" data-filter="sbu"></div>
+            <div class="multi-filter-wrap" data-filter="technology"></div>
+            <div class="multi-filter-wrap" data-filter="chargingType"></div>
+            <div class="multi-filter-wrap" data-filter="clientEngagementId"></div>
+            <div class="multi-filter-wrap" data-filter="status"></div>
+            <div class="multi-filter-wrap" data-filter="ragHealth"></div>
+
+            <button type="button" class="btn btn-label btn-sm" id="prj-btn-reset-filters" disabled></button>
+          </div>
+
+          <div class="prj-sort-wrap">
+            <label for="prj-sort-select" class="prj-sort-label">Sort:</label>
+            <select id="prj-sort-select" class="toolbar-select prj-sort-select" aria-label="Sort projects">
+              <option value="name_asc">Project Name (A–Z)</option>
+              <option value="start_asc">Planned Start Date</option>
+              <option value="updated_desc">Recently Updated</option>
+            </select>
+          </div>
+        </div>
+      </section>
+
+      <!-- Project Cards Grid / Empty State -->
+      <div id="prj-catalog-region" aria-live="polite"></div>
+
+      <!-- Pagination Bar -->
+      <nav class="prj-pagination hidden" id="prj-pagination" aria-label="Projects pagination"></nav>
+    </div>`;
+}
+
+export function createProjectsView() {
+  let rootContainer = null;
+  let navCtx = null;
+  let openPopoverKey = null;
+  let searchTimer = null;
+  let cleanups = [];
+  let mounted = false;
+
+  const state = {
+    meta: null,
+    engagements: [],
+    projects: [],
+    totalCount: 0,
+    loading: true,
+    loadError: '',
+    role: 'admin',
+    currentFiscalYear: 'FY27',
+    sortBy: 'name_asc',
+    pageSize: 12,
+    page: 1,
+    filters: {
+      search: '',
+      fiscalYear: 'ALL',
+      sbu: [],
+      technology: [],
+      chargingType: [],
+      clientEngagementId: [],
+      status: [],
+      ragHealth: [],
+    },
+  };
+
+  const q = (sel) => (rootContainer ? rootContainer.querySelector(sel) : null);
+  const qa = (sel) => (rootContainer ? rootContainer.querySelectorAll(sel) : []);
+
+  const showToast = (type, message) => {
+    showToasterAlert({ variant: type, message });
+  };
+
+  const hasNonDefaultFilters = () => {
+    const f = state.filters;
+    return (
+      Boolean(f.search.trim()) ||
+      f.fiscalYear !== 'ALL' ||
+      f.sbu.length > 0 ||
+      f.technology.length > 0 ||
+      f.chargingType.length > 0 ||
+      f.clientEngagementId.length > 0 ||
+      f.status.length > 0 ||
+      f.ragHealth.length > 0
+    );
+  };
+
+  const hydrateToolbarIcons = () => {
+    q('#prj-search-icon').innerHTML = Icons.search();
+    q('#prj-search-clear').innerHTML = Icons.dismiss();
+    q('#prj-btn-export-trigger').innerHTML = `${Icons.download()} Export Excel ${Icons.chevronDown()}`;
+    q('#prj-btn-import-excel').innerHTML = `${Icons.upload()} Import Excel`;
+    q('#prj-btn-new-project').innerHTML = `${Icons.add()} New Project`;
+    q('#prj-btn-reset-filters').innerHTML = `${Icons.reset()} Reset`;
+  };
+
+  const updateToolbarRoleControls = () => {
+    const isAdmin = state.role === 'admin';
+    q('#prj-btn-new-project')?.classList.toggle('hidden', !isAdmin);
+    q('#prj-btn-import-excel')?.classList.toggle('hidden', !isAdmin);
+  };
+
+  const renderFySelect = () => {
+    const fySelect = q('#prj-fy-select');
+    if (!fySelect) return;
+    const fyOpts = buildDynamicFyOptions(state.currentFiscalYear, state.projects);
+    fySelect.innerHTML = [
+      `<option value="ALL" ${state.filters.fiscalYear === 'ALL' ? 'selected' : ''}>All Fiscal Years</option>`,
+      ...fyOpts.map(
+        (o) =>
+          `<option value="${escapeHtml(o.value)}" ${state.filters.fiscalYear === o.value ? 'selected' : ''}>${escapeHtml(o.label)}</option>`
+      ),
+    ].join('');
+  };
+
+  const MULTI_FILTER_META = () => ({
+    sbu: { label: 'SBU', options: (state.meta?.sbus || []).map((v) => ({ value: v, label: v })) },
+    technology: {
+      label: 'Technology',
+      options: (state.meta?.technologies || []).map((v) => ({ value: v, label: v })),
+    },
+    chargingType: {
+      label: 'Charging',
+      options: (state.meta?.chargingTypes || []).map((v) => ({ value: v, label: v })),
+    },
+    clientEngagementId: {
+      label: 'Client Engagement',
+      searchable: true,
+      options: state.engagements.map((e) => ({ value: e.id, label: e.name })),
+    },
+    status: {
+      label: 'Status',
+      options: (state.meta?.statuses || []).map((v) => ({ value: v, label: v })),
+    },
+    ragHealth: {
+      label: 'RAG Health',
+      options: (state.meta?.ragHealths || []).map((v) => ({ value: v, label: v })),
+    },
+  });
+
+  const renderMultiFilters = () => {
+    const configs = MULTI_FILTER_META();
+    qa('.multi-filter-wrap').forEach((wrap) => {
+      const key = wrap.dataset.filter;
+      const cfg = configs[key];
+      if (!cfg) return;
+      const selected = state.filters[key] || [];
+      const isOpen = openPopoverKey === key;
+      const badge = selected.length > 0 ? ` (${selected.length})` : '';
+
+      wrap.innerHTML = `
+        <button type="button" class="filter-trigger ${selected.length ? 'has-active' : ''}" aria-haspopup="listbox" aria-expanded="${isOpen}">
+          ${escapeHtml(cfg.label)}${badge} ${Icons.chevronDown()}
+        </button>
+        ${
+          isOpen
+            ? `<div class="dropdown-popover" role="listbox" aria-multiselectable="true">
+                ${
+                  cfg.searchable
+                    ? `<input type="text" class="filter-search-input" placeholder="Search ${escapeHtml(cfg.label)}..." aria-label="Search ${escapeHtml(cfg.label)}" />`
+                    : ''
+                }
+                <div class="filter-options-list">
+                  ${
+                    cfg.options.length === 0
+                      ? '<div class="filter-option" style="color:var(--color-text-muted)">No options yet</div>'
+                      : cfg.options
+                          .map(
+                            (opt) => `
+                        <label class="filter-option" data-label="${escapeHtml(opt.label.toLowerCase())}">
+                          <input type="checkbox" value="${escapeHtml(opt.value)}" ${selected.includes(opt.value) ? 'checked' : ''} />
+                          <span>${escapeHtml(opt.label)}</span>
+                        </label>`
+                          )
+                          .join('')
+                  }
+                </div>
+              </div>`
+            : ''
+        }`;
+
+      wrap.querySelector('.filter-trigger').addEventListener('click', (e) => {
+        e.stopPropagation();
+        openPopoverKey = openPopoverKey === key ? null : key;
+        q('#prj-export-popover')?.classList.add('hidden');
+        renderMultiFilters();
+      });
+
+      if (isOpen) {
+        const pop = wrap.querySelector('.dropdown-popover');
+        pop.addEventListener('click', (e) => e.stopPropagation());
+        const searchIn = pop.querySelector('.filter-search-input');
+        if (searchIn) {
+          searchIn.focus();
+          searchIn.addEventListener('input', () => {
+            const qStr = searchIn.value.trim().toLowerCase();
+            pop.querySelectorAll('.filter-option[data-label]').forEach((lbl) => {
+              lbl.style.display = lbl.dataset.label.includes(qStr) ? 'flex' : 'none';
+            });
+          });
+        }
+        pop.querySelectorAll('input[type="checkbox"]').forEach((cb) => {
+          cb.addEventListener('change', () => {
+            const val = cb.value;
+            if (cb.checked) {
+              if (!state.filters[key].includes(val)) state.filters[key].push(val);
+            } else {
+              state.filters[key] = state.filters[key].filter((x) => x !== val);
+            }
+            state.page = 1;
+            renderMultiFilters();
+            loadProjects();
+          });
+        });
+      }
+    });
+
+    const resetBtn = q('#prj-btn-reset-filters');
+    if (resetBtn) resetBtn.disabled = !hasNonDefaultFilters();
+  };
+
+  const openProjectById = (projectId) => {
+    const project = state.projects.find((p) => p.id === projectId);
+    if (!project) return;
+    openProjectDrawer({
+      project,
+      mode: state.role === 'admin' ? 'edit' : 'readonly',
+      meta: state.meta,
+      engagements: state.engagements,
+      onSaved: refreshAll,
+      onDeleted: refreshAll,
+      onToast: showToast,
+    });
+  };
+
+  const resetAllFilters = () => {
+    state.filters = {
+      search: '',
+      fiscalYear: 'ALL',
+      sbu: [],
+      technology: [],
+      chargingType: [],
+      clientEngagementId: [],
+      status: [],
+      ragHealth: [],
+    };
+    state.page = 1;
+    const searchInput = q('#prj-search-input');
+    const searchClear = q('#prj-search-clear');
+    if (searchInput) searchInput.value = '';
+    if (searchClear) searchClear.classList.add('hidden');
+    openPopoverKey = null;
+    renderFySelect();
+    renderMultiFilters();
+    loadProjects();
+  };
+
+  const renderSkeletonGrid = () => `
+    <div class="prj-grid" aria-busy="true" aria-label="Loading projects">
+      ${Array.from({ length: 12 })
+        .map(
+          () => `
+        <article class="prj-card is-skeleton" aria-hidden="true">
+          <div class="prj-card-top">
+            <span class="skeleton-bar" style="width:76px;height:20px;"></span>
+            <span class="skeleton-bar" style="width:92px;height:20px;"></span>
+          </div>
+          <span class="skeleton-bar" style="width:88%;height:18px;"></span>
+          <span class="skeleton-bar" style="width:65%;height:14px;"></span>
+          <span class="skeleton-bar" style="width:52%;height:12px;"></span>
+          <div class="prj-card-tags">
+            <span class="skeleton-bar" style="width:54px;height:20px;"></span>
+            <span class="skeleton-bar" style="width:48px;height:20px;"></span>
+            <span class="skeleton-bar" style="width:68px;height:20px;"></span>
+          </div>
+          <div class="prj-card-progress">
+            <span class="skeleton-bar" style="width:100%;height:6px;"></span>
+          </div>
+          <div class="prj-card-footer">
+            <span class="skeleton-bar" style="width:64px;height:14px;"></span>
+            <span class="skeleton-bar" style="width:110px;height:30px;"></span>
+          </div>
+        </article>`
+        )
+        .join('')}
+    </div>`;
+
+  const renderCardHtml = (p) => {
+    const ragLower = String(p.ragHealth || 'green').toLowerCase();
+    const ragClass =
+      ragLower === 'red' ? 'prj-rag-red' : ragLower === 'amber' ? 'prj-rag-amber' : 'prj-rag-green';
+    const pct = Math.max(0, Math.min(100, Number(p.progressPercent || 0)));
+    const progressColorClass =
+      p.status === 'Cancelled'
+        ? 'is-cancelled'
+        : p.status === 'Completed' || pct === 100
+          ? 'is-complete'
+          : '';
+    const clientName = p.clientEngagement?.name || '';
+    const ownerName = (p.projectOwner || '').trim();
+    const tags = [p.sbu, p.technology, p.chargingType].filter(Boolean);
+    const detailCue = state.role === 'admin' ? 'View / Edit' : 'View Details';
+
+    return `
+      <article class="prj-card ${ragClass}" data-project-id="${escapeHtml(p.id)}">
+        <div class="prj-card-top">
+          <span class="prj-code-pill">${escapeHtml(p.projectCode)}</span>
+          <div class="prj-card-badges">
+            <span class="subtle-label ${statusBadgeClass(p.status)}">${escapeHtml(p.status)}</span>
+            ${ragBadgeHtml(p.ragHealth)}
+          </div>
+        </div>
+
+        <h3 class="prj-card-title">
+          <button type="button" class="prj-card-title-btn" data-open-project="${escapeHtml(p.id)}" title="${escapeHtml(p.projectName)}">
+            ${escapeHtml(p.projectName)}
+          </button>
+        </h3>
+
+        <div class="prj-card-sub">
+          <div class="prj-card-client ${clientName ? '' : 'is-muted'}" title="${escapeHtml(clientName || 'No Client Engagement')}">
+            ${escapeHtml(clientName || 'No Client Engagement')}
+          </div>
+          <div class="prj-card-owner ${ownerName ? '' : 'is-muted'}" title="${escapeHtml(ownerName || 'Unassigned')}">
+            Owner: ${escapeHtml(ownerName || 'Unassigned')}
+          </div>
+        </div>
+
+        <div class="prj-card-tags">
+          ${tags.map((t) => `<span class="prj-meta-tag">${escapeHtml(t)}</span>`).join('')}
+        </div>
+
+        <div class="prj-card-progress">
+          <div class="prj-progress-meta">
+            <span class="prj-date-range" title="${escapeHtml(`${p.plannedStartDate} to ${p.plannedEndDate}`)}">
+              ${Icons.calendar(13)} ${escapeHtml(formatShortDate(p.plannedStartDate))} – ${escapeHtml(formatShortDate(p.plannedEndDate))}
+            </span>
+            <span class="prj-pct-val">${pct}%</span>
+          </div>
+          <div class="prj-progress-track" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100" aria-label="Completion progress for ${escapeHtml(p.projectName)}">
+            <div class="prj-progress-fill ${progressColorClass}" style="width: ${pct}%"></div>
+          </div>
+        </div>
+
+        <div class="prj-card-footer">
+          <span class="prj-card-detail-cue" aria-hidden="true">${detailCue}</span>
+          <button type="button" class="btn btn-outline btn-sm prj-card-gantt-btn" data-jump-gantt="${escapeHtml(p.id)}" aria-label="Jump to Gantt for ${escapeHtml(p.projectName)}">
+            ${Icons.gantt(14)} Jump to Gantt
+          </button>
+        </div>
+      </article>`;
+  };
+
+  const renderWorkspace = () => {
+    const region = q('#prj-catalog-region');
+    const paginationEl = q('#prj-pagination');
+    const errorEl = q('#prj-error-banner');
+    if (!region || !paginationEl) return;
+
+    if (errorEl) {
+      errorEl.innerHTML = state.loadError
+        ? `<div class="ds-alert ds-alert-banner ds-alert-error" role="alert">
+             <div class="ds-alert-body">${escapeHtml(state.loadError)}</div>
+             <button type="button" class="btn btn-outline btn-sm" id="prj-btn-retry">Retry</button>
+           </div>`
+        : '';
+      errorEl.querySelector('#prj-btn-retry')?.addEventListener('click', () => loadProjects());
+    }
+
+    const fCount = q('#prj-export-filtered-count');
+    const aCount = q('#prj-export-all-count');
+    if (fCount) fCount.textContent = `${state.projects.length} matching project(s)`;
+    if (aCount) aCount.textContent = `${state.totalCount} total project(s)`;
+
+    if (state.loading) {
+      region.innerHTML = renderSkeletonGrid();
+      paginationEl.classList.add('hidden');
+      return;
+    }
+
+    const isAdmin = state.role === 'admin';
+
+    if (state.totalCount === 0) {
+      region.innerHTML = `
+        <section class="prj-empty-card">
+          <div class="empty-state-box">
+            <div class="empty-badge">${Icons.projects(24)}</div>
+            <h3>No projects yet</h3>
+            <p>${
+              isAdmin
+                ? 'Get started by creating your first project or importing an Excel portfolio workbook.'
+                : 'There are currently no projects in the portfolio. Check back once a PMO Admin adds projects.'
+            }</p>
+            ${
+              isAdmin
+                ? `<div class="empty-actions">
+                     <button type="button" class="btn btn-primary btn-sm" id="prj-empty-new">${Icons.add()} New Project</button>
+                     <button type="button" class="btn btn-outline btn-sm" id="prj-empty-import">${Icons.upload()} Import Excel</button>
+                   </div>`
+                : ''
+            }
+          </div>
+        </section>`;
+      paginationEl.classList.add('hidden');
+
+      region.querySelector('#prj-empty-new')?.addEventListener('click', () => {
+        openProjectDrawer({
+          project: null,
+          mode: 'create',
+          meta: state.meta,
+          engagements: state.engagements,
+          onSaved: refreshAll,
+          onToast: showToast,
+        });
+      });
+      region.querySelector('#prj-empty-import')?.addEventListener('click', () => {
+        openExcelImportModal({ onImported: refreshAll, onToast: showToast });
+      });
+      return;
+    }
+
+    if (state.projects.length === 0) {
+      region.innerHTML = `
+        <section class="prj-empty-card">
+          <div class="empty-state-box">
+            <div class="empty-badge muted">${Icons.search()}</div>
+            <h3>No projects match your filters</h3>
+            <p>Try adjusting your search query or clearing one or more active filters.</p>
+            <div class="empty-actions">
+              <button type="button" class="btn btn-outline btn-sm" id="prj-empty-reset">${Icons.reset()} Reset Filters</button>
+            </div>
+          </div>
+        </section>`;
+      paginationEl.classList.add('hidden');
+      region.querySelector('#prj-empty-reset')?.addEventListener('click', resetAllFilters);
+      return;
+    }
+
+    const sorted = sortProjects(state.projects, state.sortBy);
+    const totalFiltered = sorted.length;
+    const totalPages = Math.max(1, Math.ceil(totalFiltered / state.pageSize));
+    if (state.page > totalPages) state.page = totalPages;
+
+    const startIdx = (state.page - 1) * state.pageSize;
+    const pageItems = sorted.slice(startIdx, startIdx + state.pageSize);
+    const startNum = startIdx + 1;
+    const endNum = Math.min(startIdx + pageItems.length, totalFiltered);
+
+    region.innerHTML = `<div class="prj-grid">${pageItems.map(renderCardHtml).join('')}</div>`;
+
+    region.querySelectorAll('[data-open-project]').forEach((btn) => {
+      btn.addEventListener('click', () => openProjectById(btn.dataset.openProject));
+    });
+
+    region.querySelectorAll('[data-jump-gantt]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const projectId = btn.dataset.jumpGantt;
+        if (projectId && navCtx?.navigate) {
+          navCtx.navigate('gantt', { focus: projectId });
+        }
+      });
+    });
+
+    paginationEl.classList.remove('hidden');
+    paginationEl.innerHTML = `
+      <div class="prj-page-size">
+        <label for="prjPageSize" class="prj-page-size-label">Items per page:</label>
+        <div class="prj-page-size-wrap">
+          <select id="prjPageSize" class="prj-page-size-select" aria-label="Items per page">
+            ${[12, 24, 48]
+              .map(
+                (sz) =>
+                  `<option value="${sz}" ${state.pageSize === sz ? 'selected' : ''}>${sz}</option>`
+              )
+              .join('')}
+          </select>
+          <span class="prj-page-size-chevron" aria-hidden="true">${Icons.chevronDown()}</span>
+        </div>
+      </div>
+      <div class="prj-page-range" aria-live="polite">${startNum} - ${endNum} of ${totalFiltered} Items</div>
+      <div class="prj-page-nav">
+        <button type="button" class="prj-page-btn" id="prj-page-prev" aria-label="Previous page" ${state.page <= 1 ? 'disabled aria-disabled="true"' : ''}>
+          ${Icons.chevronLeft()}
+        </button>
+        <button type="button" class="prj-page-btn" id="prj-page-next" aria-label="Next page" ${state.page >= totalPages ? 'disabled aria-disabled="true"' : ''}>
+          ${Icons.chevronRight()}
+        </button>
+      </div>`;
+
+    paginationEl.querySelector('#prjPageSize').addEventListener('change', (e) => {
+      state.pageSize = Number(e.target.value) || 12;
+      state.page = 1;
+      renderWorkspace();
+    });
+    paginationEl.querySelector('#prj-page-prev').addEventListener('click', () => {
+      if (state.page > 1) {
+        state.page -= 1;
+        renderWorkspace();
+        q('#prj-workspace')?.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+    });
+    paginationEl.querySelector('#prj-page-next').addEventListener('click', () => {
+      if (state.page < totalPages) {
+        state.page += 1;
+        renderWorkspace();
+        q('#prj-workspace')?.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+    });
+  };
+
+  const loadProjects = async () => {
+    state.loading = true;
+    state.loadError = '';
+    renderWorkspace();
+    try {
+      const data = await projectsApi.getProjects(state.filters);
+      if (!mounted) return;
+      state.projects = data.projects || [];
+      state.totalCount = data.totalCount ?? state.projects.length;
+      state.loading = false;
+      renderFySelect();
+      renderMultiFilters();
+      renderWorkspace();
+    } catch (err) {
+      if (!mounted) return;
+      state.loading = false;
+      state.loadError = err.message || 'Unable to load projects. Please refresh or try again.';
+      renderWorkspace();
+    }
+  };
+
+  const refreshAll = async () => {
+    try {
+      state.engagements = await projectsApi.getEngagements();
+    } catch {
+      // Keep existing list on transient error
+    }
+    if (!mounted) return;
+    renderMultiFilters();
+    await loadProjects();
+  };
+
+  const bindViewEvents = () => {
+    const searchInput = q('#prj-search-input');
+    const searchClear = q('#prj-search-clear');
+    searchInput.addEventListener('input', () => {
+      const val = searchInput.value;
+      searchClear.classList.toggle('hidden', !val);
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(() => {
+        state.filters.search = val.trim();
+        state.page = 1;
+        renderMultiFilters();
+        loadProjects();
+      }, 200);
+    });
+    searchClear.addEventListener('click', () => {
+      searchInput.value = '';
+      searchClear.classList.add('hidden');
+      state.filters.search = '';
+      state.page = 1;
+      renderMultiFilters();
+      loadProjects();
+    });
+
+    q('#prj-fy-select').addEventListener('change', (e) => {
+      state.filters.fiscalYear = e.target.value;
+      state.page = 1;
+      renderMultiFilters();
+      loadProjects();
+    });
+
+    q('#prj-sort-select').addEventListener('change', (e) => {
+      state.sortBy = e.target.value || 'name_asc';
+      state.page = 1;
+      renderWorkspace();
+    });
+
+    q('#prj-btn-reset-filters').addEventListener('click', resetAllFilters);
+
+    q('#prj-btn-new-project').addEventListener('click', () => {
+      openProjectDrawer({
+        project: null,
+        mode: 'create',
+        meta: state.meta,
+        engagements: state.engagements,
+        onSaved: refreshAll,
+        onToast: showToast,
+      });
+    });
+
+    q('#prj-btn-import-excel').addEventListener('click', () => {
+      openExcelImportModal({ onImported: refreshAll, onToast: showToast });
+    });
+
+    const exportTrigger = q('#prj-btn-export-trigger');
+    const exportMenu = q('#prj-export-popover');
+    exportTrigger.addEventListener('click', (e) => {
+      e.stopPropagation();
+      openPopoverKey = null;
+      renderMultiFilters();
+      const willOpen = exportMenu.classList.contains('hidden');
+      exportMenu.classList.toggle('hidden', !willOpen);
+      exportTrigger.setAttribute('aria-expanded', String(willOpen));
+    });
+    exportMenu.addEventListener('click', (e) => e.stopPropagation());
+
+    q('#prj-btn-export-filtered').addEventListener('click', async () => {
+      exportMenu.classList.add('hidden');
+      exportTrigger.setAttribute('aria-expanded', 'false');
+      try {
+        await projectsApi.exportExcel('filtered', state.filters);
+        showToast('success', `Exported ${state.projects.length} filtered project(s) to Excel.`);
+      } catch (err) {
+        showToast('warning', err.message || 'Export failed. Please try again.');
+      }
+    });
+
+    q('#prj-btn-export-all').addEventListener('click', async () => {
+      exportMenu.classList.add('hidden');
+      exportTrigger.setAttribute('aria-expanded', 'false');
+      try {
+        await projectsApi.exportExcel('all', state.filters);
+        showToast('success', `Exported all ${state.totalCount} project(s) to Excel.`);
+      } catch (err) {
+        showToast('warning', err.message || 'Export failed. Please try again.');
+      }
+    });
+
+    const onDocClick = () => {
+      if (openPopoverKey) {
+        openPopoverKey = null;
+        renderMultiFilters();
+      }
+      exportMenu.classList.add('hidden');
+      exportTrigger.setAttribute('aria-expanded', 'false');
+    };
+
+    const onDocKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        if (isDateRangePopoverOpen()) {
+          closeActiveDateRangePopover();
+          return;
+        }
+        const cRoot = document.getElementById('confirm-root');
+        const mRoot = document.getElementById('modal-root');
+        if (cRoot?.innerHTML) {
+          const cancelBtn = cRoot.querySelector('#tech-cancel, #del-cancel');
+          if (cancelBtn) cancelBtn.click();
+          else cRoot.innerHTML = '';
+        } else if (mRoot?.innerHTML) {
+          const closeBtn = mRoot.querySelector('#drawer-close, #imp-close, #ro-close');
+          if (closeBtn) closeBtn.click();
+          else mRoot.innerHTML = '';
+        } else if (openPopoverKey) {
+          openPopoverKey = null;
+          renderMultiFilters();
+        }
+        exportMenu.classList.add('hidden');
+        exportTrigger.setAttribute('aria-expanded', 'false');
+      }
+    };
+
+    document.addEventListener('click', onDocClick);
+    document.addEventListener('keydown', onDocKeyDown);
+    cleanups.push(
+      () => document.removeEventListener('click', onDocClick),
+      () => document.removeEventListener('keydown', onDocKeyDown)
+    );
+  };
+
+  return {
+    id: 'projects',
+
+    async mount(container, ctx) {
+      rootContainer = container;
+      navCtx = ctx;
+      mounted = true;
+      cleanups = [];
+      openPopoverKey = null;
+      state.role = ctx?.getRole ? ctx.getRole() : 'admin';
+
+      container.innerHTML = createWorkspaceMarkup();
+      hydrateToolbarIcons();
+      updateToolbarRoleControls();
+      bindViewEvents();
+
+      const sortSel = q('#prj-sort-select');
+      if (sortSel) sortSel.value = state.sortBy;
+
+      try {
+        state.meta = await projectsApi.getMeta();
+        if (!mounted) return;
+        state.currentFiscalYear = state.meta.currentFiscalYear;
+        state.engagements = await projectsApi.getEngagements();
+        if (!mounted) return;
+        renderFySelect();
+        renderMultiFilters();
+        await loadProjects();
+      } catch (err) {
+        if (mounted) {
+          state.loading = false;
+          state.loadError = err.message || 'Unable to load projects. Please refresh or try again.';
+          renderWorkspace();
+        }
+      }
+    },
+
+    onRoleChange(newRole) {
+      state.role = newRole;
+      updateToolbarRoleControls();
+      renderWorkspace();
+    },
+
+    unmount() {
+      mounted = false;
+      clearTimeout(searchTimer);
+      closeActiveDateRangePopover();
+      for (const fn of cleanups) fn();
+      cleanups = [];
+      const mRoot = document.getElementById('modal-root');
+      const cRoot = document.getElementById('confirm-root');
+      if (mRoot) mRoot.innerHTML = '';
+      if (cRoot) cRoot.innerHTML = '';
+      if (rootContainer) rootContainer.innerHTML = '';
+      rootContainer = null;
+      navCtx = null;
+    },
+  };
+}
+
+export const projectsView = createProjectsView();

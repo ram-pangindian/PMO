@@ -3,15 +3,15 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>PMO Gantt Tracker</title>
+  <title>PMO Platform</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Source+Sans+Pro:wght@400;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/styles/tokens.css?v=8" />
-  <link rel="stylesheet" href="/static/styles/shell.css?v=8" />
-  <link rel="stylesheet" href="/static/styles/modules/gantt.css?v=8" />
-  <link rel="stylesheet" href="/static/styles/modules/projects.css?v=8" />
-  <link rel="stylesheet" href="/static/styles/modules/resources.css?v=8" />
+  <link rel="stylesheet" href="/static/styles/tokens.css?v=13" />
+  <link rel="stylesheet" href="/static/styles/shell.css?v=13" />
+  <link rel="stylesheet" href="/static/styles/modules/gantt.css?v=13" />
+  <link rel="stylesheet" href="/static/styles/modules/projects.css?v=13" />
+  <link rel="stylesheet" href="/static/styles/modules/resources.css?v=13" />
 </head>
 <body>
   <div class="app-shell" id="app-shell">
@@ -45,7 +45,8 @@
     <!-- Navigation Rail -->
     <aside class="nav-rail" id="nav-rail">
       <nav aria-label="Primary navigation">
-        <a href="#/gantt" class="nav-item active" data-route="gantt" aria-current="page" title="Project Gantt Tracker" aria-label="Project Gantt Tracker" id="nav-gantt-link"></a>
+        <a href="#/projects" class="nav-item active" data-route="projects" aria-current="page" title="Projects" aria-label="Projects" id="nav-projects-link"></a>
+        <a href="#/gantt" class="nav-item" data-route="gantt" title="Project Gantt Tracker" aria-label="Project Gantt Tracker" id="nav-gantt-link"></a>
         <a href="#/resources" class="nav-item" data-route="resources" title="Resources & Utilization" aria-label="Resources & Utilization" id="nav-resources-link"></a>
       </nav>
     </aside>
@@ -65,6 +66,6 @@
   <div id="modal-root"></div>
   <div id="confirm-root"></div>
 
-  <script type="module" src="/static/js/app.js?v=8"></script>
+  <script type="module" src="/static/js/app.js?v=13"></script>
 </body>
 </html>
