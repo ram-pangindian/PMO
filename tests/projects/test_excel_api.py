@@ -1,0 +1,327 @@
+import io
+
+import openpyxl
+from fastapi.testclient import TestClient
+
+from app.modules.projects.domain import AI_LIFECYCLE_PHASES
+from app.modules.projects.excel_service import (
+    SHEET_MILESTONES,
+    SHEET_PHASES,
+    SHEET_PROJECTS,
+    SHEET_REFERENCE,
+    create_base_workbook,
+)
+
+ADMIN = {"X-PMO-Role": "admin"}
+VIEWER = {"X-PMO-Role": "viewer"}
+XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+
+def wb_to_bytes(wb: openpyxl.Workbook) -> bytes:
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+def test_template_download_and_role_enforcement(client: TestClient):
+    # AC-10, AC-11 + CR-006 AC-1 (clean switch to /api/projects/excel/*)
+    assert client.get("/api/excel/template", headers=ADMIN).status_code == 404
+    assert client.get("/api/projects/excel/template", headers=VIEWER).status_code == 403
+
+    res = client.get("/api/projects/excel/template", headers=ADMIN)
+    assert res.status_code == 200
+    assert XLSX_MIME in res.headers["content-type"]
+
+    wb = openpyxl.load_workbook(io.BytesIO(res.content))
+    assert wb.sheetnames == [SHEET_PROJECTS, SHEET_PHASES, SHEET_MILESTONES, SHEET_REFERENCE]
+
+
+def test_valid_import_deduplication_and_auto_phases(client: TestClient):
+    # AC-11
+    wb = create_base_workbook()
+    ws_p = wb[SHEET_PROJECTS]
+    ws_ph = wb[SHEET_PHASES]
+    ws_ms = wb[SHEET_MILESTONES]
+
+    ws_p.append(
+        [
+            "IMP-AI-01",
+            "Copilot Assistant",
+            "AI",
+            "R&D",
+            "  Apex Global ",
+            "SHI",
+            "Grace Hopper",
+            "In Progress",
+            "Green",
+            "2026-10-01",
+            "2027-03-31",
+            "2026-10-02",
+            "",
+            35,
+            "Auto AI phases expected",
+        ]
+    )
+    ws_p.append(
+        [
+            "IMP-WEB-02",
+            "Client Portal",
+            "Web",
+            "CBPS",
+            "apex global",
+            "Chargeback",
+            "Ada Lovelace",
+            "In Progress",
+            "Amber",
+            "2026-11-01",
+            "2027-02-28",
+            "",
+            "",
+            50,
+            "",
+        ]
+    )
+    ws_ph.append(
+        [
+            "IMP-WEB-02",
+            0,
+            "Custom Build",
+            "2026-11-01",
+            "2027-02-28",
+            "",
+            "",
+            50,
+            "In Progress",
+        ]
+    )
+    ws_ms.append(["IMP-WEB-02", "Go-Live", "2027-02-25", "", "No"])
+
+    # Viewer blocked from importing
+    v_res = client.post(
+        "/api/projects/excel/import",
+        headers=VIEWER,
+        files={"file": ("import.xlsx", wb_to_bytes(wb), XLSX_MIME)},
+    )
+    assert v_res.status_code == 403
+
+    res = client.post(
+        "/api/projects/excel/import",
+        headers=ADMIN,
+        files={"file": ("import.xlsx", wb_to_bytes(wb), XLSX_MIME)},
+    )
+    assert res.status_code == 200
+    assert res.json() == {"created": 2, "updated": 0, "engagementsCreated": 1}
+
+    projects = client.get("/api/projects", headers=VIEWER).json()["projects"]
+    assert len(projects) == 2
+    ai_proj = next(p for p in projects if p["projectCode"] == "IMP-AI-01")
+    assert [ph["name"] for ph in ai_proj["phases"]] == list(AI_LIFECYCLE_PHASES)
+    web_proj = next(p for p in projects if p["projectCode"] == "IMP-WEB-02")
+    assert len(web_proj["phases"]) == 1
+    assert len(web_proj["milestones"]) == 1
+
+
+def test_all_or_nothing_validation_and_update_existing_toggle(client: TestClient):
+    # AC-12: non-xlsx rejected
+    bad_ext = client.post(
+        "/api/projects/excel/import",
+        headers=ADMIN,
+        files={"file": ("data.csv", b"a,b,c", "text/csv")},
+    )
+    assert bad_ext.status_code == 400
+
+    # Mixed valid + invalid row -> 422 and 0 rows committed
+    wb_err = create_base_workbook()
+    ws_p = wb_err[SHEET_PROJECTS]
+    ws_p.append(
+        [
+            "GOOD-01",
+            "Valid Row",
+            "Web",
+            "CBPS",
+            "Clean Corp",
+            "TBD",
+            "Owner",
+            "Not Started",
+            "Green",
+            "2026-10-01",
+            "2026-12-31",
+            "",
+            "",
+            0,
+            "",
+        ]
+    )
+    ws_p.append(
+        [
+            "BAD-02",
+            "Invalid Row",
+            "UnknownTech",
+            "InvalidSBU",
+            "Clean Corp",
+            "TBD",
+            "Owner",
+            "Not Started",
+            "Green",
+            "2027-05-01",
+            "2027-01-01",
+            "",
+            "",
+            120,
+            "",
+        ]
+    )
+    err_res = client.post(
+        "/api/projects/excel/import",
+        headers=ADMIN,
+        files={"file": ("bad.xlsx", wb_to_bytes(wb_err), XLSX_MIME)},
+    )
+    assert err_res.status_code == 422
+    assert len(err_res.json()["errors"]) >= 3
+    assert client.get("/api/projects", headers=VIEWER).json()["totalCount"] == 0
+
+    # Now import a valid project, then test duplicate rejection vs updateExisting=true
+    wb_ok = create_base_workbook()
+    wb_ok[SHEET_PROJECTS].append(
+        [
+            "UPD-01",
+            "Version 1",
+            "Web",
+            "CBPS",
+            "Repeat Co",
+            "SHI",
+            "PM 1",
+            "Not Started",
+            "Green",
+            "2026-10-01",
+            "2026-12-31",
+            "",
+            "",
+            10,
+            "",
+        ]
+    )
+    assert (
+        client.post(
+            "/api/projects/excel/import",
+            headers=ADMIN,
+            files={"file": ("v1.xlsx", wb_to_bytes(wb_ok), XLSX_MIME)},
+        ).status_code
+        == 200
+    )
+
+    wb_v2 = create_base_workbook()
+    wb_v2[SHEET_PROJECTS].append(
+        [
+            "UPD-01",
+            "Version 2 Updated",
+            "Web",
+            "CBPS",
+            "Repeat Co",
+            "SHI",
+            "PM 1",
+            "Completed",
+            "Green",
+            "2026-10-01",
+            "2026-12-31",
+            "2026-10-01",
+            "2026-12-20",
+            100,
+            "Done",
+        ]
+    )
+    wb_v2[SHEET_PHASES].append(
+        [
+            "UPD-01",
+            0,
+            "Delivery",
+            "2026-10-01",
+            "2026-12-31",
+            "2026-10-01",
+            "2026-12-20",
+            100,
+            "Completed",
+        ]
+    )
+
+    # Default updateExisting=false -> blocked with 422
+    blocked = client.post(
+        "/api/projects/excel/import",
+        headers=ADMIN,
+        files={"file": ("v2.xlsx", wb_to_bytes(wb_v2), XLSX_MIME)},
+        data={"updateExisting": "false"},
+    )
+    assert blocked.status_code == 422
+
+    # updateExisting=true -> updates cleanly and rolls up phase % (100%)
+    allowed = client.post(
+        "/api/projects/excel/import",
+        headers=ADMIN,
+        files={"file": ("v2.xlsx", wb_to_bytes(wb_v2), XLSX_MIME)},
+        data={"updateExisting": "true"},
+    )
+    assert allowed.status_code == 200
+    assert allowed.json()["updated"] == 1
+    proj = client.get("/api/projects", headers=VIEWER).json()["projects"][0]
+    assert proj["projectName"] == "Version 2 Updated"
+    assert proj["progressPercent"] == 100
+
+
+def test_export_filtered_all_and_empty(client: TestClient):
+    # AC-13: Empty export returns 400 EMPTY_EXPORT
+    empty_res = client.get("/api/projects/excel/export?scope=all", headers=VIEWER)
+    assert empty_res.status_code == 400
+    assert empty_res.json()["code"] == "EMPTY_EXPORT"
+
+    # Seed 2 projects in different SBUs
+    client.post(
+        "/api/projects",
+        headers=ADMIN,
+        json={
+            "projectCode": "EXP-01",
+            "projectName": "CBPS Project",
+            "technology": "Web",
+            "sbu": "CBPS",
+            "clientEngagementName": "Client X",
+            "chargingType": "Chargeback",
+            "projectOwner": "PM X",
+            "status": "In Progress",
+            "ragHealth": "Green",
+            "plannedStartDate": "2026-10-01",
+            "plannedEndDate": "2027-03-31",
+            "progressPercent": 40,
+        },
+    )
+    client.post(
+        "/api/projects",
+        headers=ADMIN,
+        json={
+            "projectCode": "EXP-02",
+            "projectName": "GBS Project",
+            "technology": "AI",
+            "sbu": "GBS",
+            "clientEngagementName": "Client Y",
+            "chargingType": "SHI",
+            "projectOwner": "PM Y",
+            "status": "Not Started",
+            "ragHealth": "Amber",
+            "plannedStartDate": "2027-01-01",
+            "plannedEndDate": "2027-06-30",
+            "progressPercent": 0,
+        },
+    )
+
+    # Viewer can export filtered view
+    filt = client.get("/api/projects/excel/export?scope=filtered&sbu=CBPS", headers=VIEWER)
+    assert filt.status_code == 200
+    wb_filt = openpyxl.load_workbook(io.BytesIO(filt.content))
+    rows_filt = list(wb_filt[SHEET_PROJECTS].iter_rows(min_row=2, values_only=True))
+    assert len(rows_filt) == 1
+    assert rows_filt[0][0] == "EXP-01"
+
+    # Export All returns both
+    all_res = client.get("/api/projects/excel/export?scope=all", headers=VIEWER)
+    assert all_res.status_code == 200
+    wb_all = openpyxl.load_workbook(io.BytesIO(all_res.content))
+    rows_all = list(wb_all[SHEET_PROJECTS].iter_rows(min_row=2, values_only=True))
+    assert len(rows_all) == 2

@@ -1,0 +1,190 @@
+/* Projects Module Styles (extracted from shell.css in CR-006) */
+
+/* Phase & Milestone Editor Cards */
+.editor-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.phase-card {
+  background: var(--color-bg-legend);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-md);
+  padding: 16px 12px 10px;
+  display: grid;
+  grid-template-columns: 32px 1fr 88px;
+  column-gap: 8px;
+  row-gap: 10px;
+  align-items: start;
+}
+.phase-order-pill {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-brand-primary-dark);
+  background: var(--color-brand-primary-100);
+  padding: 2px 7px;
+  border-radius: var(--radius-md);
+  text-align: center;
+  margin-top: 10px;
+}
+.phase-fields-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+}
+.phase-actions-col {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+  margin-top: 8px;
+}
+.phase-dates-row {
+  grid-column: 2;
+  display: grid;
+  gap: 12px;
+}
+.phase-dates-row.is-edit {
+  grid-template-columns: 1fr 1fr;
+}
+.phase-dates-row.is-create {
+  grid-template-columns: 1fr;
+}
+.milestone-card {
+  background: var(--color-bg-surface);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-md);
+  padding: 14px 12px 8px;
+  display: grid;
+  grid-template-columns: 1.4fr 1fr 1fr auto auto;
+  gap: 10px;
+  align-items: start;
+}
+
+/* Read-Only Definition Pairs */
+.def-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+.def-item { display: flex; flex-direction: column; gap: 2px; }
+.def-label { font-size: 12px; color: var(--color-text-muted); }
+.def-value { font-size: 14px; color: var(--color-text-primary); font-weight: 600; }
+
+/* Data Table (Error Report & Read-Only Lists) */
+.data-table-wrap {
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-md);
+  overflow: auto;
+  max-height: 220px;
+}
+.data-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.data-table thead th {
+  position: sticky;
+  top: 0;
+  background: var(--color-bg-surface);
+  text-align: left;
+  padding: 8px 10px;
+  font-weight: 600;
+  color: var(--color-text-primary);
+  border-bottom: 2px solid transparent;
+  border-image: var(--color-gradient-brand) 1;
+}
+.data-table tbody td {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--color-border-subtle);
+  vertical-align: top;
+}
+.data-table tbody tr:last-child td { border-bottom: none; }
+
+/* Excel Import Modal */
+.template-strip {
+  background: var(--color-bg-subtle);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-md);
+  padding: 12px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.dropzone {
+  border: 1px dashed var(--color-border-input);
+  border-radius: var(--radius-md);
+  padding: 28px 24px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 8px;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+.dropzone.drag-over {
+  background: var(--color-brand-primary-soft);
+  border-color: var(--color-brand-primary);
+}
+.dropzone-link {
+  background: none;
+  border: none;
+  padding: 0;
+  font-family: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--color-brand-primary);
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+.file-card {
+  position: relative;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-md);
+  padding: 12px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  overflow: hidden;
+}
+.file-card-info {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.file-card-progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  background: var(--color-border-subtle);
+}
+.file-card-progress-fill {
+  height: 100%;
+  background: var(--color-brand-primary);
+  transition: width 0.2s ease;
+}
+
+.import-option-box {
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-md);
+  padding: 12px 16px;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.import-option-box input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--color-brand-primary);
+  margin-top: 2px;
+  cursor: pointer;
+}
+
