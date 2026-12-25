@@ -1,0 +1,955 @@
+/* Gantt Timeline Module Styles (extracted from shell.css in CR-006) */
+
+/* CR-013 Rev 2: Outer Workspace Wrapper (Spacing Parity with .prj-workspace & .res-workspace) */
+.gantt-workspace {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-gutter: stable;
+  margin-right: -24px;
+  width: calc(100% + 24px);
+  padding: 4px 12px 0 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+/* Interactive Gantt Container */
+.gantt-container {
+  flex: 1;
+  min-height: 0;
+  background: var(--color-bg-surface);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-md);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.gantt-scroll-wrapper {
+  flex: 1;
+  overflow: auto;
+  position: relative;
+}
+
+.gantt-table {
+  display: inline-flex;
+  flex-direction: column;
+  min-width: 100%;
+  position: relative;
+}
+
+.gantt-row-line {
+  display: flex;
+  align-items: stretch;
+  min-width: 100%;
+  border-bottom: 1px solid var(--color-border-subtle);
+}
+
+.gantt-header-line {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  height: 56px;
+  background: var(--color-bg-surface);
+  border-bottom: none;
+}
+
+.gantt-header-line::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: var(--color-gradient-brand);
+  z-index: 45;
+}
+
+.gantt-left-pane {
+  position: sticky;
+  left: 0;
+  width: var(--left-pane-width);
+  min-width: var(--left-pane-width);
+  max-width: var(--left-pane-width);
+  background: var(--color-bg-surface);
+  border-right: 1px solid var(--color-border-subtle);
+  box-shadow: 4px 0 8px -4px rgba(51, 51, 51, 0.08);
+  display: flex;
+  align-items: center;
+  padding: 0 12px;
+  gap: 8px;
+  z-index: 20;
+}
+
+.gantt-header-line .gantt-left-pane {
+  z-index: 40;
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
+.gantt-header-line .col-name {
+  position: relative;
+  height: 100%;
+}
+
+.gantt-col-resizer {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: -9px;
+  width: 10px;
+  z-index: 42;
+  cursor: col-resize;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  touch-action: none;
+}
+
+.gantt-col-resizer::after {
+  content: "";
+  width: 1px;
+  height: 22px;
+  background: var(--color-border-strong);
+  opacity: 0.7;
+  border-radius: 1px;
+  transition: width 0.12s ease, height 0.12s ease, background-color 0.12s ease, opacity 0.12s ease;
+}
+
+.gantt-col-resizer:hover::after,
+.gantt-col-resizer:focus-visible::after,
+.gantt-col-resizer.is-dragging::after {
+  width: 2px;
+  height: 100%;
+  background: var(--color-brand-primary);
+  opacity: 1;
+}
+
+.gantt-col-resizer:focus-visible {
+  outline: 2px solid var(--color-brand-primary);
+  outline-offset: -1px;
+}
+
+body.gantt-resizing {
+  cursor: col-resize !important;
+  user-select: none !important;
+}
+
+.col-name { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; }
+.col-status { width: 92px; flex-shrink: 0; }
+.col-rag { width: 66px; flex-shrink: 0; text-align: center; }
+.col-pct { width: 40px; flex-shrink: 0; text-align: right; font-variant-numeric: tabular-nums; }
+
+.gantt-group-row {
+  height: 36px;
+  background: var(--color-bg-subtle);
+}
+.gantt-group-row .gantt-left-pane {
+  background: var(--color-bg-subtle);
+  font-weight: 600;
+  color: var(--color-brand-primary-dark);
+}
+
+.group-count-tag {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--color-text-muted);
+  margin-left: 6px;
+}
+
+.gantt-project-row {
+  height: 48px;
+  background: var(--color-bg-surface);
+}
+.gantt-project-row:hover, .gantt-project-row:hover .gantt-left-pane {
+  background: var(--color-brand-primary-soft);
+}
+
+.gantt-phase-row {
+  height: 40px;
+  background: var(--color-bg-phase);
+}
+.gantt-phase-row .gantt-left-pane {
+  background: var(--color-bg-phase);
+}
+.gantt-phase-row:hover, .gantt-phase-row:hover .gantt-left-pane {
+  background: var(--color-brand-primary-soft);
+}
+
+.project-name-stack {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+.project-title-btn {
+  border: none;
+  background: transparent;
+  padding: 0;
+  text-align: left;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--color-brand-primary);
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.project-title-btn:hover { color: var(--color-brand-primary); text-decoration: underline; }
+
+.project-submeta {
+  font-size: 12px;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.phase-indent {
+  padding-left: 28px;
+  position: relative;
+  min-width: 0;
+  flex: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.phase-indent::before {
+  content: "";
+  position: absolute;
+  left: 12px;
+  top: -8px;
+  bottom: -8px;
+  width: 2px;
+  background: var(--color-brand-primary-100);
+}
+
+/* Right Timeline Canvas */
+.gantt-timeline-pane {
+  position: relative;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.timeline-tier {
+  display: flex;
+  height: 28px;
+}
+
+.timeline-tier-1 {
+  border-bottom: 1px solid var(--color-border-subtle);
+}
+
+.tier-cell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  border-right: 1px solid var(--color-border-subtle);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 0 4px;
+}
+.tier-1-cell {
+  font-weight: 600;
+  color: var(--color-brand-primary-dark);
+}
+.tier-2-cell {
+  color: var(--color-text-muted);
+}
+.tier-2-cell.is-weekend {
+  background: var(--color-bg-subtle);
+}
+.tier-cell.fy-boundary {
+  border-left: 0px solid var(--color-border-strong);
+}
+
+.gantt-canvas-row {
+  position: relative;
+  flex-shrink: 0;
+  height: 100%;
+}
+
+.gantt-canvas-row.zoom-day {
+  background-image: repeating-linear-gradient(
+    to right,
+    var(--color-border-subtle) 0,
+    var(--color-border-subtle) 1px,
+    transparent 1px,
+    transparent 32px
+  );
+}
+
+.grid-column-line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--color-border-subtle);
+  pointer-events: none;
+}
+.grid-column-line.fy-boundary {
+  background: #FFFFFF; /* var(--color-border-strong); */
+}
+
+.today-marker-line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--color-brand-red);
+  z-index: 15;
+  pointer-events: none;
+}
+
+.today-pill {
+  position: absolute;
+  bottom: 2px;
+  transform: translateX(-50%);
+  background: var(--color-brand-red);
+  color: #FFFFFF;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: var(--radius-md);
+  z-index: 35;
+  pointer-events: none;
+}
+
+/* Dual Bars */
+.gantt-bar-group {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  left: 0;
+  right: 0;
+  height: 28px;
+  pointer-events: none;
+}
+
+.bar-planned {
+  position: absolute;
+  height: 12px;
+  background: var(--color-brand-primary-200);
+  border: 1px solid var(--color-brand-primary);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  pointer-events: auto;
+  cursor: pointer;
+}
+.gantt-phase-row .bar-planned {
+  height: 10px;
+  background: var(--color-brand-primary-100);
+  border-color: var(--color-brand-primary-500);
+}
+.bar-planned.centered { top: 8px; }
+.bar-planned.top-track { top: 2px; }
+
+.bar-progress-fill {
+  height: 100%;
+  background: var(--color-brand-primary);
+}
+.gantt-phase-row .bar-progress-fill {
+  background: var(--color-brand-primary-500);
+}
+
+.bar-actual {
+  position: absolute;
+  top: 18px;
+  height: 8px;
+  border-radius: 2px;
+  pointer-events: auto;
+  cursor: pointer;
+}
+.gantt-phase-row .bar-actual {
+  top: 16px;
+  height: 6px;
+}
+.bar-actual.ok { background: var(--color-success); }
+.bar-actual.risk { background: var(--color-warning); }
+.bar-actual.delay { background: var(--color-brand-red); }
+.bar-actual.ongoing { border-right: 2px dashed var(--color-text-primary); }
+
+.clipped-left { border-top-left-radius: 0 !important; border-bottom-left-radius: 0 !important; }
+.clipped-right { border-top-right-radius: 0 !important; border-bottom-right-radius: 0 !important; }
+
+.clip-arrow {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 9px;
+  line-height: 1;
+  color: var(--color-brand-primary-dark);
+  font-weight: 600;
+  pointer-events: none;
+}
+.clip-arrow.left { left: 2px; }
+.clip-arrow.right { right: 2px; }
+
+/* Milestone Diamond */
+.milestone-diamond {
+  position: absolute;
+  top: 50%;
+  width: 12px;
+  height: 12px;
+  margin-left: -6px;
+  margin-top: -6px;
+  transform: rotate(45deg);
+  background: var(--color-brand-primary-dark);
+  border: 2px solid #FFFFFF;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+  z-index: 12;
+  cursor: pointer;
+}
+.milestone-diamond.completed {
+  background: var(--color-success-dark);
+}
+
+/* Legend Footer */
+.gantt-legend {
+  flex-shrink: 0;
+  height: 32px;
+  background: var(--color-bg-legend);
+  border-top: 1px solid var(--color-border-subtle);
+  padding: 0 16px;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  font-size: 12px;
+  color: var(--color-text-muted);
+  overflow-x: auto;
+}
+
+.legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.legend-swatch {
+  width: 14px;
+  height: 8px;
+  border-radius: 2px;
+  display: inline-block;
+}
+.swatch-planned { background: var(--color-brand-primary-200); border: 1px solid var(--color-brand-primary); }
+.swatch-progress { background: var(--color-brand-primary); }
+.swatch-actual-ok { background: var(--color-success); }
+.swatch-actual-risk { background: var(--color-warning); }
+.swatch-actual-delay { background: var(--color-brand-red); }
+.legend-diamond {
+  width: 9px;
+  height: 9px;
+  transform: rotate(45deg);
+  display: inline-block;
+}
+.diamond-pending { background: var(--color-brand-primary-dark); }
+.diamond-done { background: var(--color-success-dark); }
+.legend-today {
+  width: 2px;
+  height: 12px;
+  background: var(--color-brand-red);
+  display: inline-block;
+}
+
+/* Empty & Loading States */
+.empty-state-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 64px 24px;
+  gap: 12px;
+}
+.empty-badge {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: var(--color-brand-primary-soft);
+  color: var(--color-brand-primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.empty-badge.muted {
+  background: var(--color-border-subtle);
+  color: var(--color-text-muted);
+}
+.empty-state-box h2 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 400;
+  color: var(--color-text-primary);
+}
+.empty-state-box p {
+  margin: 0;
+  max-width: 440px;
+  color: var(--color-text-muted);
+}
+.empty-actions {
+  display: flex;
+  gap: 12px;
+  margin-top: 8px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.skeleton-row {
+  height: 48px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--color-border-subtle);
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.skeleton-bar {
+  height: 16px;
+  background: var(--color-border-subtle);
+  border-radius: var(--radius-md);
+  animation: pulse 1.2s ease-in-out infinite;
+}
+@keyframes pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
+}
+
+/* Tooltip */
+.gantt-tooltip {
+  position: fixed;
+  z-index: 500;
+  background: var(--color-text-strong);
+  color: #FFFFFF;
+  font-size: 12px;
+  line-height: 1.45;
+  padding: 6px 10px;
+  border-radius: var(--radius-md);
+  pointer-events: none;
+  max-width: 280px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+}
+
+
+/* CR-011: Deep-Focus Row Highlight from Projects "Jump to Gantt" */
+@keyframes ganttRowFocusFlash {
+  0% { background-color: var(--color-brand-primary-100); box-shadow: inset 3px 0 0 var(--color-brand-primary); }
+  35% { background-color: var(--color-brand-primary-soft); box-shadow: inset 3px 0 0 var(--color-brand-primary); }
+  65% { background-color: var(--color-brand-primary-100); box-shadow: inset 3px 0 0 var(--color-brand-primary); }
+  100% { background-color: var(--color-bg-surface); box-shadow: inset 3px 0 0 transparent; }
+}
+
+.gantt-project-row.gantt-row-highlight,
+.gantt-project-row.gantt-row-highlight .gantt-left-pane {
+  animation: ganttRowFocusFlash 2.4s ease-out 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gantt-project-row.gantt-row-highlight,
+  .gantt-project-row.gantt-row-highlight .gantt-left-pane {
+    animation: none;
+    background-color: var(--color-brand-primary-soft);
+    box-shadow: inset 3px 0 0 var(--color-brand-primary);
+  }
+}
+
+/* CR-012: Cancelled Project & Phase Visual Muting on Gantt Timeline */
+.gantt-project-row.is-cancelled,
+.gantt-project-row.is-cancelled .gantt-left-pane,
+.gantt-phase-row.is-cancelled,
+.gantt-phase-row.is-cancelled .gantt-left-pane {
+  background: var(--color-bg-legend);
+}
+
+.gantt-project-row.is-cancelled:hover,
+.gantt-project-row.is-cancelled:hover .gantt-left-pane,
+.gantt-phase-row.is-cancelled:hover,
+.gantt-phase-row.is-cancelled:hover .gantt-left-pane {
+  background: var(--color-badge-default-bg);
+}
+
+.gantt-project-row.is-cancelled .project-title-btn {
+  color: var(--color-text-muted);
+}
+
+.gantt-project-row.is-cancelled .project-title-btn:hover {
+  color: var(--color-text-primary);
+  text-decoration: underline;
+}
+
+.gantt-project-row.is-cancelled .project-submeta,
+.gantt-project-row.is-cancelled .col-pct,
+.gantt-phase-row.is-cancelled .phase-indent,
+.gantt-phase-row.is-cancelled .col-pct {
+  color: var(--color-text-muted);
+}
+
+.gantt-project-row.is-cancelled .col-rag .subtle-label {
+  background: var(--color-badge-default-bg);
+  color: var(--color-text-muted);
+  border-color: var(--color-border-strong);
+}
+
+.gantt-project-row.is-cancelled .col-rag .rag-dot {
+  background: var(--color-text-disabled);
+}
+
+.gantt-phase-row.is-cancelled .col-status .subtle-label {
+  background: var(--color-badge-default-bg);
+  color: var(--color-text-muted);
+  border-color: var(--color-border-strong);
+}
+
+.gantt-phase-row.is-cancelled .phase-indent::before {
+  background: var(--color-border-strong);
+}
+
+.gantt-project-row.is-cancelled .row-quick-actions {
+  background: var(--color-badge-default-bg);
+}
+
+.gantt-project-row.is-cancelled .bar-planned,
+.gantt-phase-row.is-cancelled .bar-planned {
+  background: var(--color-badge-default-bg);
+  border-color: var(--color-border-strong);
+}
+
+.gantt-project-row.is-cancelled .bar-progress-fill,
+.gantt-phase-row.is-cancelled .bar-progress-fill {
+  background: var(--color-text-disabled);
+}
+
+.gantt-project-row.is-cancelled .bar-actual,
+.gantt-project-row.is-cancelled .bar-actual.ok,
+.gantt-project-row.is-cancelled .bar-actual.risk,
+.gantt-project-row.is-cancelled .bar-actual.delay,
+.gantt-phase-row.is-cancelled .bar-actual,
+.gantt-phase-row.is-cancelled .bar-actual.ok,
+.gantt-phase-row.is-cancelled .bar-actual.risk,
+.gantt-phase-row.is-cancelled .bar-actual.delay {
+  background: var(--color-border-strong);
+}
+
+.gantt-project-row.is-cancelled .bar-actual.ongoing,
+.gantt-phase-row.is-cancelled .bar-actual.ongoing {
+  border-right: 2px dashed var(--color-text-muted);
+}
+
+.gantt-project-row.is-cancelled .clip-arrow,
+.gantt-phase-row.is-cancelled .clip-arrow {
+  color: var(--color-text-muted);
+}
+
+.gantt-project-row.is-cancelled .milestone-diamond,
+.gantt-project-row.is-cancelled .milestone-diamond.completed {
+  background: var(--color-text-disabled);
+  border: 2px solid #FFFFFF;
+}
+
+/* CR-013: Gantt Page Header, Outlined 2-Row Filter Card & Toggle Button Group */
+.gantt-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+
+.gantt-header-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.gantt-page-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+  color: var(--color-text-strong);
+}
+
+.gantt-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.gantt-filter-card {
+  background: var(--color-bg-surface);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-md);
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  flex-shrink: 0;
+}
+
+.gantt-filter-card .outlined-field {
+  margin-bottom: 0;
+}
+
+.gantt-filter-card .outlined-helper {
+  display: none;
+}
+
+.gantt-filter-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.gantt-filter-fy,
+.gantt-filter-item {
+  flex: 1 1 135px;
+  min-width: 130px;
+}
+
+.gantt-filter-engagement {
+  flex: 1.25 1 170px;
+  min-width: 160px;
+}
+
+.gantt-multi-trigger {
+  width: 100%;
+  height: 44px;
+  padding: 0 32px 0 12px;
+  justify-content: flex-start;
+  cursor: pointer;
+  text-align: left;
+  font-family: inherit;
+  appearance: none;
+}
+
+.gantt-multi-value {
+  display: block;
+  width: 100%;
+  font-size: 14px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.gantt-multi-value.is-all {
+  color: var(--color-text-primary);
+  font-weight: 400;
+}
+
+.gantt-multi-value.is-single {
+  color: var(--color-text-strong);
+  font-weight: 600;
+}
+
+.gantt-multi-value.is-multi {
+  color: var(--color-brand-primary-dark);
+  font-weight: 600;
+}
+
+.gantt-filter-card .outlined-field.has-active .outlined-box {
+  border-color: var(--color-brand-primary);
+  background: var(--color-bg-surface);
+}
+
+.gantt-filter-card .multi-filter-wrap .dropdown-popover {
+  min-width: max(220px, 100%);
+}
+
+.gantt-reset-btn {
+  height: 44px;
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
+.gantt-controls-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.gantt-search-field {
+  flex: 1 1 300px;
+  min-width: 220px;
+}
+
+.gantt-search-box {
+  position: relative;
+}
+
+.gantt-search-leading {
+  position: absolute;
+  left: 12px;
+  color: var(--color-text-muted);
+  pointer-events: none;
+  display: inline-flex;
+  align-items: center;
+}
+
+.gantt-search-field .outlined-label {
+  left: 36px;
+}
+
+.gantt-search-field .outlined-field:focus-within .outlined-label,
+.gantt-search-field .outlined-field.has-value .outlined-label {
+  left: 12px;
+}
+
+.gantt-search-input {
+  padding: 10px 36px 10px 36px;
+}
+
+.gantt-group-field {
+  flex: 0 0 200px;
+  min-width: 180px;
+}
+
+/* Toggle Button Group (Roles/UIUX/components/buttons.md — Rounded 4px, 44px toolbar height) */
+.ds-toggle-group {
+  display: inline-flex;
+  align-items: stretch;
+  height: 44px;
+  flex-shrink: 0;
+}
+
+.gantt-zoom-toggle {
+  margin-left: auto;
+}
+
+.ds-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  padding: 0 14px;
+  font-family: var(--font-family-base);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+  background: var(--color-bg-surface);
+  color: var(--color-brand-primary);
+  border: 1px solid var(--color-brand-primary);
+  border-radius: 0;
+  cursor: pointer;
+  white-space: nowrap;
+  position: relative;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.ds-toggle-btn + .ds-toggle-btn {
+  margin-left: -1px;
+}
+
+.ds-toggle-btn:first-child {
+  border-radius: var(--radius-md) 0 0 var(--radius-md);
+}
+
+.ds-toggle-btn:last-child {
+  border-radius: 0 var(--radius-md) var(--radius-md) 0;
+}
+
+.ds-toggle-btn:hover:not(:disabled):not(.is-selected) {
+  background: var(--color-brand-primary-soft);
+  color: var(--color-brand-primary);
+}
+
+.ds-toggle-btn.is-selected {
+  background: var(--color-brand-primary);
+  color: #FFFFFF;
+  border-color: var(--color-brand-primary);
+  z-index: 1;
+}
+
+.ds-toggle-btn:focus-visible {
+  z-index: 2;
+  outline: 2px solid var(--color-brand-primary-dark);
+  outline-offset: 2px;
+}
+
+.ds-toggle-btn:disabled {
+  background: var(--color-bg-surface);
+  color: var(--color-text-disabled);
+  border-color: var(--color-border-subtle);
+  cursor: not-allowed;
+}
+
+.ds-toggle-btn.is-selected:disabled {
+  background: var(--color-border-subtle);
+  color: var(--color-text-disabled);
+  border-color: var(--color-border-subtle);
+}
+
+@media (max-width: 991px) {
+  .gantt-filter-fy,
+  .gantt-filter-item,
+  .gantt-filter-engagement {
+    flex: 1 1 calc(33.333% - 8px);
+    min-width: 150px;
+  }
+
+  .gantt-search-field {
+    flex: 1 1 240px;
+  }
+
+  .gantt-group-field {
+    flex: 0 0 180px;
+  }
+}
+
+@media (max-width: 575px) {
+  .gantt-workspace {
+    margin-right: -16px;
+    width: calc(100% + 16px);
+    padding: 4px 16px 0 4px;
+  }
+
+  .gantt-container {
+    min-height: 320px;
+  }
+
+  .gantt-header {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .gantt-header-actions {
+    width: 100%;
+  }
+
+  .gantt-filter-fy,
+  .gantt-filter-item,
+  .gantt-filter-engagement,
+  .gantt-search-field,
+  .gantt-group-field {
+    flex: 1 1 100%;
+    min-width: 100%;
+  }
+
+  .gantt-reset-btn {
+    width: 100%;
+    margin-left: 0;
+  }
+
+  .gantt-zoom-toggle {
+    width: 100%;
+    margin-left: 0;
+  }
+
+  .gantt-zoom-toggle .ds-toggle-btn {
+    flex: 1;
+    min-width: 0;
+    padding: 0 8px;
+  }
+
+  .gantt-col-resizer {
+    display: none;
+  }
+}

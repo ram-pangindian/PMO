@@ -1,11 +1,11 @@
-# PMO Project Gantt Chart Tracker (`CR-001`)
+# PMO Platform
 
-A web-based PMO Gantt chart tracker for managing projects, technology-driven lifecycle phases (`AI` vs. Standard SDLC), milestones, client engagements, and `.xlsx` bulk import/export aligned to an **October 1 – September 30** Fiscal Year calendar.
+A modular web-based PMO platform for managing projects, technology-driven lifecycle phases (`AI` vs. Standard SDLC), milestones, client engagements, and `.xlsx` bulk import/export aligned to an **October 1 – September 30** Fiscal Year calendar.
 
 ## Tech Stack
-- **Backend:** Python 3.12 (`.venv`), FastAPI, Uvicorn, SQLite (`sqlite3`), `openpyxl`
-- **Frontend:** Vanilla ES Modules + CSS Custom Properties (`static/`) compliant with `designs/CR-001-design.md`
-- **Testing:** `pytest` + FastAPI `TestClient` (`httpx`)
+- **Backend:** Python 3.12 (`.venv`), FastAPI (`app/main.py`, `app/core/`, `app/modules/`), Uvicorn, SQLite (`data/pmo.db`), `openpyxl`
+- **Frontend:** Vanilla ES Modules + CSS Custom Properties (`static/styles/`, `static/js/shared/`, `static/js/modules/`) compliant with `docs/modules/projects/CR-001-design.md`
+- **Testing:** `pytest` + FastAPI `TestClient` (`tests/`)
 
 ## Local Setup & Run
 
@@ -17,8 +17,8 @@ py -m venv .venv
 # 2. Install dependencies inside .venv
 pip install -r requirements.txt
 
-# 3. Run the application
-uvicorn app.main:app --reload --port 8000
+# 3. Run the application (use python -m uvicorn so moved .venv shims never break on Windows)
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --reload --port 8000
 ```
 
 Open `http://127.0.0.1:8000` in your browser.

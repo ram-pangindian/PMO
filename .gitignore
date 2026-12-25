@@ -8,13 +8,8 @@ data/
 *.sqlite3
 .env
 
-# Agent roles, configs & workflow folders
+# Agent roles & configs
 .agents/
 Roles/
-Input/
-Change Requests/
-plans/
-designs/
-qa-reports/
 
 
