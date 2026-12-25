@@ -15,6 +15,7 @@ def test_schema_migrations_idempotent_on_fresh_and_existing_db(tmp_path: Path):
     expected_migrations = sorted(p.name for p in MIGRATIONS_DIR.glob("*.sql"))
     assert "001_projects.sql" in expected_migrations
     assert "002_resources.sql" in expected_migrations
+    assert "003_project_status_history.sql" in expected_migrations
 
     # 1. Fresh DB: running init_db twice records all migrations exactly once
     init_db(db_file)
@@ -115,3 +116,66 @@ def test_zero_cross_module_imports_in_core_and_shared():
         imports = re.findall(r"""from\s+['"]([^'"]+)['"]""", text)
         for imp in imports:
             assert "modules/" not in imp, f"Inverted frontend import '{imp}' in {js_file}"
+
+
+def test_003_status_history_backfill_idempotency_and_cascade(tmp_path: Path):
+    # CR-012 T-02: pre-CR-012 projects receive exactly 1 baseline history row, idempotent & cascading
+    db_file = tmp_path / "pmo_cr012.db"
+    mig_dir = tmp_path / "migrations"
+    mig_dir.mkdir()
+    (mig_dir / "001_projects.sql").write_text(
+        (MIGRATIONS_DIR / "001_projects.sql").read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+    init_db(db_file, migrations_dir=mig_dir)
+
+    conn = get_connection(db_file)
+    try:
+        conn.execute(
+            "INSERT INTO client_engagements (id, name, normalized_name, created_at) "
+            "VALUES ('eng-1', 'Legacy Co', 'legacy co', '2026-01-01T00:00:00+00:00')"
+        )
+        conn.execute(
+            """
+            INSERT INTO projects (
+                id, project_code, project_name, technology, sbu, client_engagement_id,
+                charging_type, project_owner, status, rag_health,
+                planned_start_date, planned_end_date, progress_percent, created_at, updated_at
+            ) VALUES (
+                'proj-legacy', 'LEG-01', 'Legacy Project', 'Web', 'CBPS', 'eng-1',
+                'Chargeback', 'Owner', 'On Hold', 'Amber',
+                '2026-10-01', '2027-03-31', 25, '2026-02-10T08:00:00+00:00', '2026-02-10T08:00:00+00:00'
+            )
+            """
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    # Apply 003 migration twice (even if schema_migrations is cleared)
+    (mig_dir / "003_project_status_history.sql").write_text(
+        (MIGRATIONS_DIR / "003_project_status_history.sql").read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+    init_db(db_file, migrations_dir=mig_dir)
+    init_db(db_file, migrations_dir=mig_dir)
+
+    conn = get_connection(db_file)
+    try:
+        rows = conn.execute(
+            "SELECT from_status, to_status, changed_at FROM project_status_history WHERE project_id = 'proj-legacy'"
+        ).fetchall()
+        assert len(rows) == 1
+        assert rows[0]["from_status"] is None
+        assert rows[0]["to_status"] == "On Hold"
+        assert rows[0]["changed_at"] == "2026-02-10T08:00:00+00:00"
+
+        # ON DELETE CASCADE removes status history rows when project is deleted
+        conn.execute("DELETE FROM projects WHERE id = 'proj-legacy'")
+        conn.commit()
+        remaining = conn.execute(
+            "SELECT COUNT(*) AS cnt FROM project_status_history WHERE project_id = 'proj-legacy'"
+        ).fetchone()["cnt"]
+        assert remaining == 0
+    finally:
+        conn.close()

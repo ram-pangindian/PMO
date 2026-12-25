@@ -38,12 +38,6 @@ function parseHashLocation(hash) {
   return { routeId, params, rawQuery: isKnown ? rawQuery : '' };
 }
 
-const ROUTE_TITLES = {
-  projects: 'PMO PROJECTS',
-  gantt: 'PMO GANTT TRACKER',
-  resources: 'PMO RESOURCES & UTILIZATION',
-};
-
 function updateNavActiveState(routeId) {
   document.querySelectorAll('.nav-rail .nav-item[data-route]').forEach((link) => {
     const isActive = link.dataset.route === routeId;
@@ -51,10 +45,6 @@ function updateNavActiveState(routeId) {
     if (isActive) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
   });
-  const titleEl = document.querySelector('.app-title');
-  if (titleEl && ROUTE_TITLES[routeId]) {
-    titleEl.textContent = ROUTE_TITLES[routeId];
-  }
 }
 
 function updateHeaderRoleUI(role) {

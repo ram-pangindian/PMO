@@ -58,6 +58,32 @@ def _row_to_milestone(row: sqlite3.Row) -> Dict[str, Any]:
     }
 
 
+def _row_to_status_history(row: sqlite3.Row) -> Dict[str, Any]:
+    return {
+        "id": row["id"],
+        "projectId": row["project_id"],
+        "fromStatus": row["from_status"],
+        "toStatus": row["to_status"],
+        "changedAt": row["changed_at"],
+    }
+
+
+def _insert_status_history(
+    conn: sqlite3.Connection,
+    project_id: str,
+    from_status: Optional[str],
+    to_status: str,
+    changed_at: Optional[str] = None,
+) -> None:
+    conn.execute(
+        """
+        INSERT INTO project_status_history (id, project_id, from_status, to_status, changed_at)
+        VALUES (?, ?, ?, ?, ?)
+        """,
+        (str(uuid.uuid4()), project_id, from_status, to_status, changed_at or _utc_now_iso()),
+    )
+
+
 def _hydrate_projects(conn: sqlite3.Connection, project_rows: List[sqlite3.Row]) -> List[Dict[str, Any]]:
     if not project_rows:
         return []
@@ -338,6 +364,8 @@ def create_project(payload: ProjectUpsertIn, db_path: Path | None = None) -> Dic
             ),
         )
 
+        _insert_status_history(conn, project_id, None, payload.status, now)
+
         for idx, ph in enumerate(phases_data):
             conn.execute(
                 """
@@ -390,6 +418,12 @@ def update_project(
         existing = conn.execute("SELECT * FROM projects WHERE id = ?", (project_id,)).fetchone()
         if not existing:
             raise AppError(404, "Project not found", "NOT_FOUND")
+        if existing["status"] == "Cancelled":
+            raise AppError(
+                409,
+                "Cancelled projects are locked. Reopen the project before saving changes.",
+                "PROJECT_CANCELLED_LOCKED",
+            )
 
         dup = conn.execute(
             "SELECT id FROM projects WHERE LOWER(project_code) = LOWER(?) AND id != ?",
@@ -467,6 +501,9 @@ def update_project(
             ),
         )
 
+        if existing["status"] != payload.status:
+            _insert_status_history(conn, project_id, existing["status"], payload.status, now)
+
         if phases_data is not None:
             conn.execute("DELETE FROM lifecycle_phases WHERE project_id = ?", (project_id,))
             for idx, ph in enumerate(phases_data):
@@ -521,3 +558,78 @@ def delete_project(project_id: str, db_path: Path | None = None) -> None:
         cur = conn.execute("DELETE FROM projects WHERE id = ?", (project_id,))
         if cur.rowcount == 0:
             raise AppError(404, "Project not found", "NOT_FOUND")
+
+
+def get_project_status_history(project_id: str, db_path: Path | None = None) -> Dict[str, Any]:
+    conn = get_connection(db_path)
+    try:
+        exists = conn.execute("SELECT id FROM projects WHERE id = ?", (project_id,)).fetchone()
+        if not exists:
+            raise AppError(404, "Project not found", "NOT_FOUND")
+        rows = conn.execute(
+            """
+            SELECT id, project_id, from_status, to_status, changed_at
+            FROM project_status_history
+            WHERE project_id = ?
+            ORDER BY changed_at DESC, rowid DESC
+            """,
+            (project_id,),
+        ).fetchall()
+        return {
+            "projectId": project_id,
+            "history": [_row_to_status_history(r) for r in rows],
+        }
+    finally:
+        conn.close()
+
+
+def reopen_project(project_id: str, db_path: Path | None = None) -> Dict[str, Any]:
+    with db_transaction(db_path) as conn:
+        existing = conn.execute("SELECT * FROM projects WHERE id = ?", (project_id,)).fetchone()
+        if not existing:
+            raise AppError(404, "Project not found", "NOT_FOUND")
+        if existing["status"] != "Cancelled":
+            raise AppError(
+                409,
+                "Only Cancelled projects can be reopened.",
+                "PROJECT_NOT_CANCELLED",
+            )
+
+        prev_row = conn.execute(
+            """
+            SELECT from_status
+            FROM project_status_history
+            WHERE project_id = ?
+              AND to_status = 'Cancelled'
+              AND from_status IS NOT NULL
+              AND from_status != 'Cancelled'
+            ORDER BY changed_at DESC, rowid DESC
+            LIMIT 1
+            """,
+            (project_id,),
+        ).fetchone()
+        restored_status = prev_row["from_status"] if prev_row else "In Progress"
+
+        now = _utc_now_iso()
+        conn.execute(
+            "UPDATE projects SET status = ?, updated_at = ? WHERE id = ?",
+            (restored_status, now, project_id),
+        )
+        _insert_status_history(conn, project_id, "Cancelled", restored_status, now)
+
+        row = conn.execute("SELECT * FROM projects WHERE id = ?", (project_id,)).fetchone()
+        hydrated = _hydrate_projects(conn, [row])[0]
+        hist_rows = conn.execute(
+            """
+            SELECT id, project_id, from_status, to_status, changed_at
+            FROM project_status_history
+            WHERE project_id = ?
+            ORDER BY changed_at DESC, rowid DESC
+            """,
+            (project_id,),
+        ).fetchall()
+        return {
+            **hydrated,
+            "restoredStatus": restored_status,
+            "statusHistory": [_row_to_status_history(r) for r in hist_rows],
+        }

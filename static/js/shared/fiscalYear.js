@@ -2,6 +2,7 @@
 
 const MS_PER_DAY = 86_400_000;
 const FY_MONTH_LABELS = ['Oct', 'Nov', 'Dec', 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep'];
+const CALENDAR_MONTH_LABELS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 export function parseUtcDate(isoStr) {
   const [y, m, d] = isoStr.split('-').map(Number);
@@ -80,7 +81,63 @@ export function buildTimelineScale(fiscalYearFilter, zoom, currentFyLabel, proje
 
   let cursorX = 0;
 
-  if (zoom === 'month') {
+  if (zoom === 'day') {
+    const dayW = 32;
+    for (const fy of fyYears) {
+      for (let mIdx = 0; mIdx < 12; mIdx++) {
+        const calYear = mIdx < 3 ? fy - 1 : fy;
+        const calMonth = (mIdx + 9) % 12;
+        const daysInMonth = new Date(Date.UTC(calYear, calMonth + 1, 0)).getUTCDate();
+        const isFyStart = mIdx === 0;
+        tier1.push({
+          label: `${FY_MONTH_LABELS[mIdx]} ${calYear}`,
+          width: daysInMonth * dayW,
+          isFyBoundary: isFyStart,
+        });
+        gridLines.push({ x: cursorX, isFyBoundary: isFyStart });
+        for (let d = 1; d <= daysInMonth; d++) {
+          const dow = new Date(Date.UTC(calYear, calMonth, d)).getUTCDay();
+          tier2.push({
+            label: String(d),
+            width: dayW,
+            isFyBoundary: isFyStart && d === 1,
+            isWeekend: dow === 0 || dow === 6,
+          });
+        }
+        cursorX += daysInMonth * dayW;
+      }
+    }
+  } else if (zoom === 'week') {
+    const pxPerDay = 10;
+    for (const fy of fyYears) {
+      for (let mIdx = 0; mIdx < 12; mIdx++) {
+        const calYear = mIdx < 3 ? fy - 1 : fy;
+        const calMonth = (mIdx + 9) % 12;
+        const daysInMonth = new Date(Date.UTC(calYear, calMonth + 1, 0)).getUTCDate();
+        tier1.push({
+          label: `${FY_MONTH_LABELS[mIdx]} ${calYear}`,
+          width: daysInMonth * pxPerDay,
+          isFyBoundary: mIdx === 0,
+        });
+      }
+    }
+    let dayMs = startMs;
+    while (dayMs < endMs) {
+      const nextMs = Math.min(dayMs + 7 * MS_PER_DAY, endMs);
+      const spanDays = (nextMs - dayMs) / MS_PER_DAY;
+      const w = spanDays * pxPerDay;
+      const dt = new Date(dayMs);
+      const isBoundary = dt.getUTCMonth() === 9 && dt.getUTCDate() === 1;
+      tier2.push({
+        label: `${CALENDAR_MONTH_LABELS[dt.getUTCMonth()]} ${dt.getUTCDate()}`,
+        width: w,
+        isFyBoundary: isBoundary,
+      });
+      gridLines.push({ x: cursorX, isFyBoundary: isBoundary });
+      cursorX += w;
+      dayMs = nextMs;
+    }
+  } else if (zoom === 'month') {
     const colW = 84;
     for (const fy of fyYears) {
       for (let q = 0; q < 4; q++) {
@@ -169,6 +226,7 @@ export function buildTimelineScale(fiscalYearFilter, zoom, currentFyLabel, proje
   const todayX = todayRawX >= 0 && todayRawX <= totalWidth ? todayRawX : null;
 
   return {
+    zoom,
     totalWidth,
     tier1,
     tier2,

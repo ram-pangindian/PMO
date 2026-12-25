@@ -78,3 +78,17 @@
 - **Status:** `Accepted`
 - **Decision:** Extend the lightweight hash router in `static/js/app.js` to parse URL query parameters (`#/<route>?key=val`) and pass `params` into `view.mount(container, ctx)` alongside `ctx.navigate(route, params)`, while implementing `#/projects` card-catalog sorting (`name_asc`, `start_asc`, `updated_desc`) and pagination (`12`/`24`/`48`) client-side over `GET /api/projects`.
 - **Rationale:** Enables stateless, URL-visible cross-module deep-links ("Jump to Gantt") without global mutable state or breaking module isolation; client-side sort and pagination over `GET /api/projects` reuses the exact existing filter and Excel export API contract with zero backend churn.
+
+## ADR-011: Dedicated `project_status_history` Audit Table, Explicit Reopen Endpoint & On-Demand History API (CR-012)
+- **Date:** `2026-12-24`
+- **Source CR:** `CR-012`
+- **Status:** `Accepted`
+- **Decision:** Persist project status transitions in a dedicated `project_status_history` SQLite table (`003_project_status_history.sql`, `ON DELETE CASCADE` to `projects`, with idempotent baseline backfill for pre-CR-012 projects), expose `GET /api/projects/{project_id}/status-history` (Admin & Viewer) for on-demand drawer inspection, enforce a server-side `409 PROJECT_CANCELLED_LOCKED` guard on `PUT /api/projects/{project_id}` (and `422` in Excel import) for `"Cancelled"` projects, and require an explicit Admin-only `POST /api/projects/{project_id}/reopen` endpoint that restores the most recent non-Cancelled `from_status` (`ORDER BY changed_at DESC, rowid DESC`, falling back to `"In Progress"`).
+- **Rationale:** Keeps `GET /api/projects` catalog and Gantt list payloads lean and backward-compatible, prevents accidental mutation of closed/Cancelled records via API or Excel import, and guarantees deterministic prior-status restoration across repeated Cancel/Reopen cycles.
+
+
+## ADR-012: Resources Leaver Filtering, CSS-Variable Gantt Column Resizer & Gradient Day Grid (`CR-013`)
+- **Date:** `2026-12-25`
+- **Status:** `Accepted`
+- **Decision:** Perform trailing-`[X]` leaver filtering (`is_leaver_name`) in Python inside `app/modules/resources/service.py` (preserving `totalStoredRows` for empty-filter parity), resize the Gantt `Project / Lifecycle Phase` column via `--left-pane-width` on `.gantt-container` persisted in `localStorage` (`pmo_gantt_left_pane_width`), and paint per-day vertical grid lines via CSS `repeating-linear-gradient` in Day (`D`) zoom.
+- **Rationale:** Keeps leaver detection non-destructive and immune to SQL wildcard quirks, synchronizes left-pane column width across all sticky rows without per-row DOM loops, and avoids tens of thousands of grid-line DOM nodes when viewing `ALL` FYs in Day zoom.

@@ -19,6 +19,7 @@ StatusLiteral = Literal[
     "Not Started", "In Progress", "At Risk", "Delayed", "Completed", "On Hold", "Cancelled"
 ]
 RagLiteral = Literal["Green", "Amber", "Red"]
+REMARKS_MAX_LENGTH = 1000
 
 
 def _validate_iso_required(v: str, field_name: str) -> str:
@@ -169,7 +170,11 @@ class ProjectUpsertIn(BaseModel):
         if v is None:
             return None
         s = v.strip()
-        return s if s else None
+        if not s:
+            return None
+        if len(s) > REMARKS_MAX_LENGTH:
+            raise ValueError("Remarks must be 1,000 characters or fewer.")
+        return s
 
     @model_validator(mode="after")
     def check_business_rules(self) -> "ProjectUpsertIn":

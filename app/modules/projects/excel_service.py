@@ -32,7 +32,7 @@ from .domain import (
     calculate_project_progress,
     parse_iso_date,
 )
-from .service import _expand_planned_span, get_or_create_engagement_in_conn
+from .service import _expand_planned_span, _insert_status_history, get_or_create_engagement_in_conn
 
 SHEET_PROJECTS = "Projects"
 SHEET_PHASES = "Phases"
@@ -195,9 +195,9 @@ def import_workbook(
 
     conn_ro = get_connection(db_path)
     try:
-        existing_db_codes = {
-            r["project_code"].lower(): r["id"]
-            for r in conn_ro.execute("SELECT id, project_code FROM projects").fetchall()
+        existing_db_projects = {
+            r["project_code"].lower(): {"id": r["id"], "status": r["status"]}
+            for r in conn_ro.execute("SELECT id, project_code, status FROM projects").fetchall()
         }
     finally:
         conn_ro.close()
@@ -238,13 +238,21 @@ def import_workbook(
                 )
             else:
                 seen_codes[code_l] = row_num
-                if code_l in existing_db_codes and not update_existing:
-                    add_err(
-                        SHEET_PROJECTS,
-                        row_num,
-                        "Project Code",
-                        f"Project Code '{code}' already exists. Enable 'Update existing projects' to overwrite.",
-                    )
+                if code_l in existing_db_projects:
+                    if not update_existing:
+                        add_err(
+                            SHEET_PROJECTS,
+                            row_num,
+                            "Project Code",
+                            f"Project Code '{code}' already exists. Enable 'Update existing projects' to overwrite.",
+                        )
+                    elif existing_db_projects[code_l]["status"] == "Cancelled":
+                        add_err(
+                            SHEET_PROJECTS,
+                            row_num,
+                            "Status",
+                            f"Project '{code}' is Cancelled and locked. Reopen the project before updating via Excel import.",
+                        )
 
         if not name:
             add_err(SHEET_PROJECTS, row_num, "Project Name", "Project Name is required.")
@@ -290,6 +298,13 @@ def import_workbook(
                 row_num,
                 "RAG Health",
                 f"Invalid RAG Health '{rag}'. Must be one of: {', '.join(RAG_HEALTHS)}.",
+            )
+        if remarks and len(remarks) > 1000:
+            add_err(
+                SHEET_PROJECTS,
+                row_num,
+                "Remarks / Notes",
+                "Remarks must be 1,000 characters or fewer.",
             )
 
         p_start: Optional[str] = None
@@ -641,10 +656,16 @@ def import_workbook(
             milestones = milestones_by_code.get(code_l, [])
 
             existing_row = conn.execute(
-                "SELECT id FROM projects WHERE LOWER(project_code) = ?", (code_l,)
+                "SELECT id, status FROM projects WHERE LOWER(project_code) = ?", (code_l,)
             ).fetchone()
 
             if existing_row:
+                if existing_row["status"] == "Cancelled":
+                    raise AppError(
+                        409,
+                        "Cancelled projects are locked. Reopen the project before saving changes.",
+                        "PROJECT_CANCELLED_LOCKED",
+                    )
                 project_id = existing_row["id"]
                 conn.execute(
                     """
@@ -676,6 +697,8 @@ def import_workbook(
                         project_id,
                     ),
                 )
+                if existing_row["status"] != proj["status"]:
+                    _insert_status_history(conn, project_id, existing_row["status"], proj["status"], now)
                 conn.execute("DELETE FROM lifecycle_phases WHERE project_id = ?", (project_id,))
                 conn.execute("DELETE FROM milestones WHERE project_id = ?", (project_id,))
                 updated += 1
@@ -711,6 +734,7 @@ def import_workbook(
                         now,
                     ),
                 )
+                _insert_status_history(conn, project_id, None, proj["status"], now)
                 created += 1
 
             for idx, ph in enumerate(phases):

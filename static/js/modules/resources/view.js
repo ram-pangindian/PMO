@@ -48,6 +48,7 @@ export const resourcesView = {
     issueType: 'all',
     search: '',
     epicLink: '',
+    includeLeavers: false,
   },
 
   mount(container, ctx) {
@@ -128,17 +129,24 @@ export const resourcesView = {
       </div>`;
   },
 
+  _hasActiveFilters() {
+    const f = this._filters;
+    return Boolean(
+      f.fiscalYear !== 'all' ||
+        f.startDate ||
+        f.endDate ||
+        f.projectKey !== 'all' ||
+        f.issueType !== 'all' ||
+        f.search.trim() ||
+        f.epicLink ||
+        f.includeLeavers
+    );
+  },
+
   _renderFilters(data) {
     const opts = data?.filterOptions || { projectKeys: [], issueTypes: [], fiscalYears: [] };
     const f = this._filters;
-    const hasActiveFilters =
-      f.fiscalYear !== 'all' ||
-      f.startDate ||
-      f.endDate ||
-      f.projectKey !== 'all' ||
-      f.issueType !== 'all' ||
-      f.search ||
-      Boolean(f.epicLink);
+    const hasActiveFilters = this._hasActiveFilters();
 
     return `
       <section class="res-filter-bar" aria-label="Resources filters">
@@ -205,11 +213,13 @@ export const resourcesView = {
         </div>
 
         <div class="res-filter-actions">
-          ${
-            hasActiveFilters
-              ? `<button type="button" id="res-reset-filters" class="btn btn-label btn-sm res-reset-btn">${Icons.reset()} Reset</button>`
-              : ''
-          }
+          <label class="ds-checkbox-label res-leavers-toggle" for="res-include-leavers">
+            <span class="ds-checkbox-halo">
+              <input type="checkbox" id="res-include-leavers" ${f.includeLeavers ? 'checked' : ''} />
+            </span>
+            <span>Include leavers?</span>
+          </label>
+          <button type="button" id="res-reset-filters" class="btn btn-label btn-sm res-reset-btn" ${hasActiveFilters ? '' : 'disabled'}>${Icons.reset()} Reset</button>
         </div>
       </section>`;
   },
@@ -659,6 +669,7 @@ export const resourcesView = {
     const projEl = this._container.querySelector('#res-project-select');
     const typeEl = this._container.querySelector('#res-type-select');
     const searchEl = this._container.querySelector('#res-search-input');
+    const leaversEl = this._container.querySelector('#res-include-leavers');
     const resetBtn = this._container.querySelector('#res-reset-filters');
     const epicChip = this._container.querySelector('#res-epic-chip');
     const jumpBtn = this._container.querySelector('#res-jump-exceptions');
@@ -679,6 +690,7 @@ export const resourcesView = {
       this._filters.search = e.target.value;
       const field = searchEl.closest('.outlined-field');
       if (field) field.classList.toggle('has-value', Boolean(e.target.value));
+      if (resetBtn) resetBtn.disabled = !this._hasActiveFilters();
       if (this._searchTimer) clearTimeout(this._searchTimer);
       this._searchTimer = setTimeout(() => this._loadData(), 280);
     });
@@ -695,7 +707,15 @@ export const resourcesView = {
         clearEpicFilter();
       }
     });
+    leaversEl?.addEventListener('change', (e) => {
+      this._filters.includeLeavers = Boolean(e.target.checked);
+      this._loadData();
+    });
     resetBtn?.addEventListener('click', () => {
+      if (this._searchTimer) {
+        clearTimeout(this._searchTimer);
+        this._searchTimer = null;
+      }
       this._filters = {
         fiscalYear: 'all',
         startDate: '',
@@ -704,6 +724,7 @@ export const resourcesView = {
         issueType: 'all',
         search: '',
         epicLink: '',
+        includeLeavers: false,
       };
       this._loadData();
     });

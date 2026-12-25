@@ -16,3 +16,24 @@
 6. **Pagination Bar (`.prj-pagination`):** `Items per page:` (`12`/`24`/`48`), `{start} - {end} of {total} Items`, Previous (`<`) / Next (`>`) chevrons.
 7. **Empty States:** Distinct Empty Portfolio (`No projects yet` + Admin CTAs) vs. Zero Filter Matches (`No projects match your filters` + `Reset Filters`).
 8. **Gantt Deep-Focus Row Highlight (`.gantt-row-highlight` in `gantt.css`):** `2.4s` brand-purple flash animation (`@keyframes ganttRowFocusFlash`) honoring `prefers-reduced-motion: reduce`.
+
+
+---
+
+## Revision 2 Addendum: Hidden Error Banner & Header Top-Alignment Parity (`FR-6`, `AC-8`)
+
+### Metadata
+- **Revision:** `2` *(Date: `2026-12-24`)*
+- **Scope Type:** `Minor Modification`
+- **Covers:** `FR-6`, `AC-8`
+- **Status:** `Approved`
+
+### Exact Visual, CSS & State Specification
+1. **Default / Non-Error State (`!state.loadError`):**
+   - Markup: `<div id="prj-error-banner" class="hidden"></div>` inside `.prj-workspace`.
+   - Defensive CSS: `#prj-error-banner:empty { display: none; }`.
+   - Result: `0px` height and `0px` flex gap so `<header class="prj-header">` aligns at the exact `padding-top: 4px` top offset matching `<header class="res-header">` on `#/resources`.
+2. **Active Load-Error State (`Boolean(state.loadError)`):**
+   - Remove `.hidden`, render `.ds-alert.ds-alert-banner.ds-alert-error` (`role="alert"`) with error message and working `#prj-btn-retry` button.
+3. **Error-to-Recovery Transition:**
+   - On successful Retry (`state.loadError = ''`), clear `innerHTML` and add `.hidden` so top alignment returns immediately to baseline.

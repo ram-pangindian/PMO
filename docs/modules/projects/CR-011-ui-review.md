@@ -23,3 +23,31 @@
 ## Handoff Decision
 - **Verdict:** `PASS`
 - **Next Role:** **QA Agent** *(UI implementation approved with 0 Blocking findings; ready for QA Verification)*
+
+
+---
+
+## Revision 2 UI/UX Review Addendum (`T-08` — `FR-6`, `AC-8`)
+
+### Metadata
+- **Source Design Spec:** `docs/modules/projects/CR-011-design.md` *(Revision 2 Addendum)*
+- **Source CR:** `docs/change-requests/CR-011.md` *(Revision 2 — `FR-6`, `AC-8`)*
+- **Date:** `2026-12-24`
+- **Review Cycle:** `1`
+- **Overall Verdict:** `PASS`
+
+### Review Checklist
+| Category | Status | Summary |
+|---|---|---|
+| Branding & Tokens | `PASS` | Uses `.ds-alert.ds-alert-banner.ds-alert-error` and `.btn.btn-outline.btn-sm` tokens; `?v=15` cache busting applied across all 5 stylesheets and `app.js` in `static/index.html`; Client manual edits (`CGI` brand mark) preserved untouched. |
+| Accessibility (WCAG) | `PASS` | Active error banner uses `role="alert"` and native `<button type="button" id="prj-btn-retry">Retry</button>`; hidden state (`.hidden` + `:empty { display: none; }`) excludes empty container from both layout and accessibility tree. |
+| Responsive Behavior | `PASS` | Eliminates the `16px` empty flex gap at all viewports (Desktop, Tablet, Mobile) so `.prj-header` matches `.res-header` (`padding-top: 4px`) identically across breakpoints. |
+| Design System Consistency | `PASS` | Matches `CR-011-design.md` Revision 2 Addendum verbatim (`<div id="prj-error-banner" class="hidden"></div>`, `#prj-error-banner:empty { display: none; }`, and `errorEl.classList.toggle('hidden', !state.loadError)`). |
+| UX & States | `PASS` | Default non-error state occupies `0px` height / `0px` flex gap; load failure displays error alert + working **Retry** button; clicking **Retry** clears `state.loadError`, empties markup, and re-applies `.hidden` cleanly. |
+
+### Findings
+None.
+
+### Handoff Decision
+- **Overall Verdict:** `PASS`
+- **Next Role:** **QA Agent** *(CR-011 Revision 2 UI implementation approved; ready for QA Verification)*

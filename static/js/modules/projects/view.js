@@ -6,7 +6,7 @@ import { buildDynamicFyOptions } from '../../shared/fiscalYear.js';
 import { Icons } from '../../shared/icons.js';
 import { escapeHtml, ragBadgeHtml, statusBadgeClass } from '../../shared/ui.js';
 import { projectsApi } from './api.js';
-import { openExcelImportModal, openProjectDrawer } from './modals.js';
+import { openExcelImportModal, openProjectDrawer, reconcileOpenDrawerRole } from './modals.js';
 
 const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -43,63 +43,85 @@ function sortProjects(list, sortBy) {
 function createWorkspaceMarkup() {
   return `
     <div class="prj-workspace" id="prj-workspace">
-      <div id="prj-error-banner"></div>
+      <div id="prj-error-banner" class="hidden"></div>
 
-      <!-- 2-Row Workspace Toolbar Card -->
-      <section class="toolbar-card prj-toolbar" aria-label="Projects catalog controls">
-        <div class="toolbar-row toolbar-row-1">
-          <div class="search-box" role="search">
-            <span class="search-icon" id="prj-search-icon" aria-hidden="true"></span>
-            <input
-              type="text"
-              id="prj-search-input"
-              class="search-input"
-              placeholder="Search code, project, client, or owner..."
-              aria-label="Search projects by code, name, client engagement, or owner"
-            />
-            <button type="button" class="search-clear hidden" id="prj-search-clear" aria-label="Clear search"></button>
-          </div>
-          <div class="toolbar-actions">
-            <div class="export-menu-wrap">
-              <button type="button" class="btn btn-outline btn-sm" id="prj-btn-export-trigger" aria-haspopup="menu" aria-expanded="false"></button>
-              <div class="dropdown-popover export-popover hidden" id="prj-export-popover" role="menu" aria-label="Export to Excel options">
-                <button type="button" class="popover-item" role="menuitem" id="prj-btn-export-filtered">
-                  <span class="popover-item-title">Export Filtered View</span>
-                  <span class="popover-item-sub" id="prj-export-filtered-count">0 matching project(s)</span>
-                </button>
-                <button type="button" class="popover-item" role="menuitem" id="prj-btn-export-all">
-                  <span class="popover-item-title">Export All Projects</span>
-                  <span class="popover-item-sub" id="prj-export-all-count">0 total project(s)</span>
-                </button>
-              </div>
+      <!-- Page Header Row (Matches #/resources) -->
+      <header class="prj-header">
+        <div class="prj-header-left">
+          <h1 class="prj-page-title">Projects</h1>
+        </div>
+        <div class="prj-header-actions">
+          <div class="export-menu-wrap">
+            <button type="button" class="btn btn-outline btn-sm" id="prj-btn-export-trigger" aria-haspopup="menu" aria-expanded="false"></button>
+            <div class="dropdown-popover export-popover hidden" id="prj-export-popover" role="menu" aria-label="Export to Excel options">
+              <button type="button" class="popover-item" role="menuitem" id="prj-btn-export-filtered">
+                <span class="popover-item-title">Export Filtered View</span>
+                <span class="popover-item-sub" id="prj-export-filtered-count">0 matching project(s)</span>
+              </button>
+              <button type="button" class="popover-item" role="menuitem" id="prj-btn-export-all">
+                <span class="popover-item-title">Export All Projects</span>
+                <span class="popover-item-sub" id="prj-export-all-count">0 total project(s)</span>
+              </button>
             </div>
-            <button type="button" class="btn btn-outline btn-sm" id="prj-btn-import-excel"></button>
-            <button type="button" class="btn btn-primary btn-sm" id="prj-btn-new-project"></button>
           </div>
+          <button type="button" class="btn btn-outline btn-sm" id="prj-btn-import-excel"></button>
+          <button type="button" class="btn btn-primary btn-sm" id="prj-btn-new-project"></button>
+        </div>
+      </header>
+
+      <!-- Outlined Filter Card (Matches #/resources Style — Outlined 44px Controls) -->
+      <section class="prj-filter-card" aria-label="Projects catalog filters and search">
+        <div class="prj-filter-row" id="prj-filter-cluster">
+          <div class="prj-filter-fy">
+            <div class="outlined-field has-value">
+              <div class="outlined-box">
+                <label class="outlined-label" for="prj-fy-select">Fiscal Year</label>
+                <select id="prj-fy-select" class="outlined-select" aria-label="Filter by Fiscal Year"></select>
+              </div>
+              <div class="outlined-helper"></div>
+            </div>
+          </div>
+
+          <div class="multi-filter-wrap prj-filter-item" data-filter="sbu"></div>
+          <div class="multi-filter-wrap prj-filter-item" data-filter="technology"></div>
+          <div class="multi-filter-wrap prj-filter-item" data-filter="chargingType"></div>
+          <div class="multi-filter-wrap prj-filter-item prj-filter-engagement" data-filter="clientEngagementId"></div>
+          <div class="multi-filter-wrap prj-filter-item" data-filter="status"></div>
+          <div class="multi-filter-wrap prj-filter-item" data-filter="ragHealth"></div>
+
+          <button type="button" class="btn btn-label btn-sm prj-reset-btn" id="prj-btn-reset-filters" disabled></button>
         </div>
 
-        <div class="toolbar-row toolbar-row-2">
-          <div class="filter-cluster" id="prj-filter-cluster">
-            <label for="prj-fy-select" class="sr-only">Fiscal Year</label>
-            <select id="prj-fy-select" class="toolbar-select" aria-label="Filter by Fiscal Year"></select>
-
-            <div class="multi-filter-wrap" data-filter="sbu"></div>
-            <div class="multi-filter-wrap" data-filter="technology"></div>
-            <div class="multi-filter-wrap" data-filter="chargingType"></div>
-            <div class="multi-filter-wrap" data-filter="clientEngagementId"></div>
-            <div class="multi-filter-wrap" data-filter="status"></div>
-            <div class="multi-filter-wrap" data-filter="ragHealth"></div>
-
-            <button type="button" class="btn btn-label btn-sm" id="prj-btn-reset-filters" disabled></button>
+        <div class="prj-search-sort-row">
+          <div class="prj-search-field" role="search">
+            <div class="outlined-field" id="prj-search-outlined-field">
+              <div class="outlined-box prj-search-box">
+                <span class="prj-search-leading" id="prj-search-icon" aria-hidden="true"></span>
+                <label class="outlined-label" for="prj-search-input">Search code, project, client, or owner</label>
+                <input
+                  type="text"
+                  id="prj-search-input"
+                  class="outlined-input prj-search-input"
+                  aria-label="Search projects by code, name, client engagement, or owner"
+                />
+                <button type="button" class="search-clear hidden" id="prj-search-clear" aria-label="Clear search"></button>
+              </div>
+              <div class="outlined-helper"></div>
+            </div>
           </div>
 
-          <div class="prj-sort-wrap">
-            <label for="prj-sort-select" class="prj-sort-label">Sort:</label>
-            <select id="prj-sort-select" class="toolbar-select prj-sort-select" aria-label="Sort projects">
-              <option value="name_asc">Project Name (A–Z)</option>
-              <option value="start_asc">Planned Start Date</option>
-              <option value="updated_desc">Recently Updated</option>
-            </select>
+          <div class="prj-sort-field">
+            <div class="outlined-field has-value">
+              <div class="outlined-box">
+                <label class="outlined-label" for="prj-sort-select">Sort by</label>
+                <select id="prj-sort-select" class="outlined-select" aria-label="Sort projects">
+                  <option value="name_asc">Project Name (A–Z)</option>
+                  <option value="start_asc">Planned Start Date</option>
+                  <option value="updated_desc">Recently Updated</option>
+                </select>
+              </div>
+              <div class="outlined-helper"></div>
+            </div>
           </div>
         </div>
       </section>
@@ -185,7 +207,7 @@ export function createProjectsView() {
     if (!fySelect) return;
     const fyOpts = buildDynamicFyOptions(state.currentFiscalYear, state.projects);
     fySelect.innerHTML = [
-      `<option value="ALL" ${state.filters.fiscalYear === 'ALL' ? 'selected' : ''}>All Fiscal Years</option>`,
+      `<option value="ALL" ${state.filters.fiscalYear === 'ALL' ? 'selected' : ''}>All FYs</option>`,
       ...fyOpts.map(
         (o) =>
           `<option value="${escapeHtml(o.value)}" ${state.filters.fiscalYear === o.value ? 'selected' : ''}>${escapeHtml(o.label)}</option>`
@@ -226,12 +248,27 @@ export function createProjectsView() {
       if (!cfg) return;
       const selected = state.filters[key] || [];
       const isOpen = openPopoverKey === key;
-      const badge = selected.length > 0 ? ` (${selected.length})` : '';
+
+      let displayValue = 'All';
+      let valueToneClass = 'is-all';
+      if (selected.length === 1) {
+        const match = cfg.options.find((o) => o.value === selected[0]);
+        displayValue = match ? match.label : selected[0];
+        valueToneClass = 'is-single';
+      } else if (selected.length > 1) {
+        displayValue = `${selected.length} selected`;
+        valueToneClass = 'is-multi';
+      }
 
       wrap.innerHTML = `
-        <button type="button" class="filter-trigger ${selected.length ? 'has-active' : ''}" aria-haspopup="listbox" aria-expanded="${isOpen}">
-          ${escapeHtml(cfg.label)}${badge} ${Icons.chevronDown()}
-        </button>
+        <div class="outlined-field has-value ${isOpen ? 'is-focused' : ''} ${selected.length ? 'has-active' : ''}">
+          <button type="button" class="outlined-box prj-multi-trigger" aria-haspopup="listbox" aria-expanded="${isOpen}" aria-label="${escapeHtml(cfg.label)}: ${escapeHtml(displayValue)}">
+            <span class="outlined-label">${escapeHtml(cfg.label)}</span>
+            <span class="prj-multi-value ${valueToneClass}">${escapeHtml(displayValue)}</span>
+            <span class="outlined-trailing-icon" aria-hidden="true">${Icons.chevronDown()}</span>
+          </button>
+          <div class="outlined-helper"></div>
+        </div>
         ${
           isOpen
             ? `<div class="dropdown-popover" role="listbox" aria-multiselectable="true">
@@ -259,7 +296,7 @@ export function createProjectsView() {
             : ''
         }`;
 
-      wrap.querySelector('.filter-trigger').addEventListener('click', (e) => {
+      wrap.querySelector('.prj-multi-trigger').addEventListener('click', (e) => {
         e.stopPropagation();
         openPopoverKey = openPopoverKey === key ? null : key;
         q('#prj-export-popover')?.classList.add('hidden');
@@ -329,6 +366,7 @@ export function createProjectsView() {
     const searchClear = q('#prj-search-clear');
     if (searchInput) searchInput.value = '';
     if (searchClear) searchClear.classList.add('hidden');
+    q('#prj-search-outlined-field')?.classList.remove('has-value');
     openPopoverKey = null;
     renderFySelect();
     renderMultiFilters();
@@ -366,12 +404,13 @@ export function createProjectsView() {
     </div>`;
 
   const renderCardHtml = (p) => {
+    const isCancelled = p.status === 'Cancelled';
     const ragLower = String(p.ragHealth || 'green').toLowerCase();
     const ragClass =
       ragLower === 'red' ? 'prj-rag-red' : ragLower === 'amber' ? 'prj-rag-amber' : 'prj-rag-green';
     const pct = Math.max(0, Math.min(100, Number(p.progressPercent || 0)));
     const progressColorClass =
-      p.status === 'Cancelled'
+      isCancelled
         ? 'is-cancelled'
         : p.status === 'Completed' || pct === 100
           ? 'is-complete'
@@ -382,7 +421,7 @@ export function createProjectsView() {
     const detailCue = state.role === 'admin' ? 'View / Edit' : 'View Details';
 
     return `
-      <article class="prj-card ${ragClass}" data-project-id="${escapeHtml(p.id)}">
+      <article class="prj-card ${ragClass} ${isCancelled ? 'is-cancelled' : ''}" data-project-id="${escapeHtml(p.id)}">
         <div class="prj-card-top">
           <span class="prj-code-pill">${escapeHtml(p.projectCode)}</span>
           <div class="prj-card-badges">
@@ -438,6 +477,7 @@ export function createProjectsView() {
     if (!region || !paginationEl) return;
 
     if (errorEl) {
+      errorEl.classList.toggle('hidden', !state.loadError);
       errorEl.innerHTML = state.loadError
         ? `<div class="ds-alert ds-alert-banner ds-alert-error" role="alert">
              <div class="ds-alert-body">${escapeHtml(state.loadError)}</div>
@@ -624,9 +664,11 @@ export function createProjectsView() {
   const bindViewEvents = () => {
     const searchInput = q('#prj-search-input');
     const searchClear = q('#prj-search-clear');
+    const searchField = q('#prj-search-outlined-field');
     searchInput.addEventListener('input', () => {
       const val = searchInput.value;
       searchClear.classList.toggle('hidden', !val);
+      searchField?.classList.toggle('has-value', Boolean(val));
       clearTimeout(searchTimer);
       searchTimer = setTimeout(() => {
         state.filters.search = val.trim();
@@ -638,6 +680,7 @@ export function createProjectsView() {
     searchClear.addEventListener('click', () => {
       searchInput.value = '';
       searchClear.classList.add('hidden');
+      searchField?.classList.remove('has-value');
       state.filters.search = '';
       state.page = 1;
       renderMultiFilters();
@@ -726,7 +769,7 @@ export function createProjectsView() {
         const cRoot = document.getElementById('confirm-root');
         const mRoot = document.getElementById('modal-root');
         if (cRoot?.innerHTML) {
-          const cancelBtn = cRoot.querySelector('#tech-cancel, #del-cancel');
+          const cancelBtn = cRoot.querySelector('#tech-cancel, #del-cancel, #reopen-cancel');
           if (cancelBtn) cancelBtn.click();
           else cRoot.innerHTML = '';
         } else if (mRoot?.innerHTML) {
@@ -734,8 +777,10 @@ export function createProjectsView() {
           if (closeBtn) closeBtn.click();
           else mRoot.innerHTML = '';
         } else if (openPopoverKey) {
+          const closedKey = openPopoverKey;
           openPopoverKey = null;
           renderMultiFilters();
+          q(`.multi-filter-wrap[data-filter="${closedKey}"] .prj-multi-trigger`)?.focus();
         }
         exportMenu.classList.add('hidden');
         exportTrigger.setAttribute('aria-expanded', 'false');
@@ -790,6 +835,7 @@ export function createProjectsView() {
     onRoleChange(newRole) {
       state.role = newRole;
       updateToolbarRoleControls();
+      reconcileOpenDrawerRole(newRole);
       renderWorkspace();
     },
 

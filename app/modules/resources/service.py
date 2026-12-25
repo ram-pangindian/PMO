@@ -61,6 +61,10 @@ def utilization_band(util_pct: float) -> str:
     return "over"
 
 
+def is_leaver_name(full_name: Optional[str]) -> bool:
+    return bool(full_name and full_name.strip().lower().endswith("[x]"))
+
+
 def import_csv_worklogs(
     db_path: Optional[Path], file_name: str, raw_bytes: bytes
 ) -> Dict[str, Any]:
@@ -165,6 +169,7 @@ def get_resources_dashboard(
     search: Optional[str] = None,
     epic_link: Optional[str] = None,
     epic_exceptions_only: bool = False,
+    include_leavers: bool = False,
 ) -> Dict[str, Any]:
     if start_date:
         parse_iso_date(start_date)
@@ -220,20 +225,23 @@ def get_resources_dashboard(
 
         time_where_sql = f"WHERE {' AND '.join(time_clauses)}" if time_clauses else ""
 
-        period_row = conn.execute(
-            f"SELECT MIN(work_date) AS min_d, MAX(work_date) AS max_d FROM resource_worklogs {time_where_sql}",
+        time_rows = conn.execute(
+            f"SELECT work_date, username, full_name FROM resource_worklogs {time_where_sql}",
             time_params,
-        ).fetchone()
-        period_min = period_row["min_d"]
-        period_max = period_row["max_d"]
+        ).fetchall()
+        active_time_rows = (
+            time_rows
+            if include_leavers
+            else [r for r in time_rows if not is_leaver_name(r["full_name"])]
+        )
+        period_min = min((r["work_date"] for r in active_time_rows), default=None)
+        period_max = max((r["work_date"] for r in active_time_rows), default=None)
 
+        logged_dates_by_user: Dict[str, set] = {}
+        for tr in active_time_rows:
+            logged_dates_by_user.setdefault(tr["username"], set()).add(tr["work_date"])
         logged_days_by_user: Dict[str, int] = {
-            r["username"]: int(r["logged_days"])
-            for r in conn.execute(
-                f"SELECT username, COUNT(DISTINCT work_date) AS logged_days "
-                f"FROM resource_worklogs {time_where_sql} GROUP BY username",
-                time_params,
-            ).fetchall()
+            uname: len(dates) for uname, dates in logged_dates_by_user.items()
         }
 
         clauses: List[str] = list(time_clauses)
@@ -270,6 +278,8 @@ def get_resources_dashboard(
             f"SELECT * FROM resource_worklogs {where_sql} ORDER BY work_date DESC, full_name ASC",
             params,
         ).fetchall()
+        if not include_leavers:
+            rows = [r for r in rows if not is_leaver_name(r["full_name"])]
     finally:
         conn.close()
 

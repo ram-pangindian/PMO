@@ -136,13 +136,14 @@ export function renderGantt(container, state, callbacks) {
     loading,
     projects,
     totalCount,
-    role,
     filters,
     groupBy,
     zoom,
     currentFiscalYear,
     expandedProjects,
     collapsedGroups,
+    leftPaneWidth = 420,
+    leftPaneBounds = { min: 320, max: 760 },
   } = state;
 
   if (loading) {
@@ -156,33 +157,22 @@ export function renderGantt(container, state, callbacks) {
         </div>`
       )
       .join('');
-    return;
+    return null;
   }
 
   // Empty Workspace State
   if (totalCount === 0) {
-    const isAdmin = role === 'admin';
     container.innerHTML = `
       <div class="empty-state-box">
         <div class="empty-badge">${Icons.gantt()}</div>
         <h2>No projects tracked yet</h2>
-        <p>${
-          isAdmin
-            ? 'Create your first project or import an Excel workbook to start tracking delivery schedules.'
-            : 'No projects have been added to this workspace yet.'
-        }</p>
-        ${
-          isAdmin
-            ? `<div class="empty-actions">
-                <button type="button" class="btn btn-primary btn-reg" id="empty-new-project">${Icons.add()} New Project</button>
-                <button type="button" class="btn btn-outline btn-reg" id="empty-import-excel">${Icons.upload()} Import Excel</button>
-              </div>`
-            : ''
-        }
+        <p>Add or import projects in the Projects catalog to view them on the Gantt timeline.</p>
+        <div class="empty-actions">
+          <button type="button" class="btn btn-primary btn-reg" id="empty-go-projects">Go to Projects</button>
+        </div>
       </div>`;
-    container.querySelector('#empty-new-project')?.addEventListener('click', callbacks.onNewProject);
-    container.querySelector('#empty-import-excel')?.addEventListener('click', callbacks.onImportExcel);
-    return;
+    container.querySelector('#empty-go-projects')?.addEventListener('click', () => callbacks.onGoToProjects?.());
+    return null;
   }
 
   // No-Results Filtered State
@@ -197,13 +187,13 @@ export function renderGantt(container, state, callbacks) {
         </div>
       </div>`;
     container.querySelector('#empty-reset-filters')?.addEventListener('click', callbacks.onResetFilters);
-    return;
+    return null;
   }
 
   const scale = buildTimelineScale(filters.fiscalYear, zoom, currentFiscalYear, projects);
   const gridHtml = renderGridLines(scale);
   const groups = groupProjects(projects, groupBy);
-  const isAdmin = role === 'admin';
+  const canvasZoomCls = scale.zoom === 'day' ? ' zoom-day' : '';
 
   const tier1Html = scale.tier1
     .map(
@@ -215,7 +205,7 @@ export function renderGantt(container, state, callbacks) {
   const tier2Html = scale.tier2
     .map(
       (c) =>
-        `<div class="tier-cell tier-2-cell ${c.isFyBoundary ? 'fy-boundary' : ''}" style="width:${c.width}px;">${escapeHtml(c.label)}</div>`
+        `<div class="tier-cell tier-2-cell ${c.isFyBoundary ? 'fy-boundary' : ''} ${c.isWeekend ? 'is-weekend' : ''}" style="width:${c.width}px;">${escapeHtml(c.label)}</div>`
     )
     .join('');
 
@@ -238,7 +228,7 @@ export function renderGantt(container, state, callbacks) {
             <span>${escapeHtml(grp.label)}</span>
             <span class="group-count-tag">${grp.projects.length} project${grp.projects.length === 1 ? '' : 's'}</span>
           </div>
-          <div class="gantt-canvas-row" style="width:${scale.totalWidth}px;">${gridHtml}</div>
+          <div class="gantt-canvas-row${canvasZoomCls}" style="width:${scale.totalWidth}px;">${gridHtml}</div>
         </div>`;
     }
 
@@ -246,11 +236,13 @@ export function renderGantt(container, state, callbacks) {
 
     for (const p of grp.projects) {
       const isExpanded = expandedProjects.has(p.id);
+      const isCancelled = p.status === 'Cancelled';
+      const cancelledCls = isCancelled ? ' is-cancelled' : '';
       const engName = p.clientEngagement?.name || '';
       const subMeta = `${p.projectCode} · ${engName} · ${p.technology}`;
 
       rowsHtml += `
-        <div class="gantt-row-line gantt-project-row" data-project-id="${escapeHtml(p.id)}">
+        <div class="gantt-row-line gantt-project-row${cancelledCls}" data-project-id="${escapeHtml(p.id)}">
           <div class="gantt-left-pane">
             <div class="col-name">
               <button type="button" class="icon-btn proj-toggle-btn" data-project-id="${escapeHtml(p.id)}" aria-expanded="${isExpanded}" aria-controls="phases-${escapeHtml(p.id)}" aria-label="${isExpanded ? 'Collapse' : 'Expand'} ${escapeHtml(p.projectName)}">
@@ -264,16 +256,8 @@ export function renderGantt(container, state, callbacks) {
             <div class="col-status"><span class="subtle-label ${statusBadgeClass(p.status)}">${escapeHtml(p.status)}</span></div>
             <div class="col-rag">${ragBadgeHtml(p.ragHealth)}</div>
             <div class="col-pct">${p.progressPercent}%</div>
-            ${
-              isAdmin
-                ? `<div class="row-quick-actions">
-                    <button type="button" class="icon-btn" data-edit-project="${escapeHtml(p.id)}" title="Edit Project" aria-label="Edit ${escapeHtml(p.projectName)}">${Icons.edit()}</button>
-                    <button type="button" class="icon-btn danger" data-delete-project="${escapeHtml(p.id)}" title="Delete Project" aria-label="Delete ${escapeHtml(p.projectName)}">${Icons.delete()}</button>
-                  </div>`
-                : ''
-            }
           </div>
-          <div class="gantt-canvas-row" style="width:${scale.totalWidth}px;">
+          <div class="gantt-canvas-row${canvasZoomCls}" style="width:${scale.totalWidth}px;">
             ${gridHtml}
             ${renderDualBars(p, scale, p.projectCode)}
             ${renderMilestones(p.milestones, scale)}
@@ -281,10 +265,10 @@ export function renderGantt(container, state, callbacks) {
         </div>`;
 
       if (isExpanded && Array.isArray(p.phases)) {
-        rowsHtml += `<div class="gantt-phases-group" id="phases-${escapeHtml(p.id)}">`;
+        rowsHtml += `<div class="gantt-phases-group${cancelledCls}" id="phases-${escapeHtml(p.id)}">`;
         for (const ph of p.phases) {
           rowsHtml += `
-            <div class="gantt-row-line gantt-phase-row">
+            <div class="gantt-row-line gantt-phase-row${cancelledCls}">
               <div class="gantt-left-pane">
                 <div class="col-name">
                   <div class="phase-indent" title="${escapeHtml(ph.name)}">${escapeHtml(ph.name)}</div>
@@ -293,7 +277,7 @@ export function renderGantt(container, state, callbacks) {
                 <div class="col-rag"></div>
                 <div class="col-pct">${ph.progressPercent}%</div>
               </div>
-              <div class="gantt-canvas-row" style="width:${scale.totalWidth}px;">
+              <div class="gantt-canvas-row${canvasZoomCls}" style="width:${scale.totalWidth}px;">
                 ${gridHtml}
                 ${renderDualBars(ph, scale, 'Phase')}
               </div>
@@ -308,7 +292,21 @@ export function renderGantt(container, state, callbacks) {
     <div class="gantt-table">
       <div class="gantt-row-line gantt-header-line">
         <div class="gantt-left-pane">
-          <div class="col-name">Project / Lifecycle Phase</div>
+          <div class="col-name">
+            <span>Project / Lifecycle Phase</span>
+            <div
+              class="gantt-col-resizer"
+              id="gantt-col-resizer"
+              role="separator"
+              aria-orientation="vertical"
+              aria-label="Resize Project / Lifecycle Phase column"
+              aria-valuemin="${leftPaneBounds.min}"
+              aria-valuemax="${leftPaneBounds.max}"
+              aria-valuenow="${leftPaneWidth}"
+              tabindex="0"
+              title="Drag to resize column. Double-click to reset width."
+            ></div>
+          </div>
           <div class="col-status">Status</div>
           <div class="col-rag">RAG</div>
           <div class="col-pct">%</div>
@@ -331,12 +329,6 @@ export function renderGantt(container, state, callbacks) {
   });
   container.querySelectorAll('[data-open-project]').forEach((btn) => {
     btn.addEventListener('click', () => callbacks.onOpenProject(btn.dataset.openProject));
-  });
-  container.querySelectorAll('[data-edit-project]').forEach((btn) => {
-    btn.addEventListener('click', () => callbacks.onOpenProject(btn.dataset.editProject));
-  });
-  container.querySelectorAll('[data-delete-project]').forEach((btn) => {
-    btn.addEventListener('click', () => callbacks.onDeleteProject(btn.dataset.deleteProject));
   });
 
   // Wire tooltips on bars & milestone diamonds
@@ -362,4 +354,6 @@ export function renderGantt(container, state, callbacks) {
     el.addEventListener('focus', () => showTip(el, null));
     el.addEventListener('blur', hideTip);
   });
+
+  return scale;
 }

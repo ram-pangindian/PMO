@@ -481,3 +481,218 @@ def test_cancelled_project_status_crud_meta_and_filtering(client: TestClient):
     )
     assert upd.status_code == 200
     assert upd.json()["status"] == "Cancelled"
+
+
+def test_cr012_cancelled_lock_reopen_status_history_and_delete(client: TestClient):
+    # CR-012 AC-1, AC-2, AC-3, AC-6
+    created_res = client.post(
+        "/api/projects",
+        headers=ADMIN,
+        json={
+            "projectCode": "PRJ-HIST-01",
+            "projectName": "Governance Tracker",
+            "technology": "Web",
+            "sbu": "CBPS",
+            "clientEngagementName": "Gov Corp",
+            "chargingType": "Chargeback",
+            "projectOwner": "PM Lead",
+            "status": "Not Started",
+            "ragHealth": "Green",
+            "plannedStartDate": "2026-10-01",
+            "plannedEndDate": "2027-03-31",
+        },
+    )
+    assert created_res.status_code == 201
+    proj = created_res.json()
+    pid = proj["id"]
+
+    # Initial creation logs NULL -> Not Started (accessible to Admin and Viewer)
+    hist_v = client.get(f"/api/projects/{pid}/status-history", headers=VIEWER)
+    assert hist_v.status_code == 200
+    assert len(hist_v.json()["history"]) == 1
+    assert hist_v.json()["history"][0]["fromStatus"] is None
+    assert hist_v.json()["history"][0]["toStatus"] == "Not Started"
+
+    def base_payload(status_val: str, name_val: str = "Governance Tracker") -> dict:
+        return {
+            "projectCode": "PRJ-HIST-01",
+            "projectName": name_val,
+            "technology": "Web",
+            "sbu": "CBPS",
+            "clientEngagementId": proj["clientEngagementId"],
+            "chargingType": "Chargeback",
+            "projectOwner": "PM Lead",
+            "status": status_val,
+            "ragHealth": "Green",
+            "plannedStartDate": "2026-10-01",
+            "plannedEndDate": "2027-03-31",
+            "phases": proj["phases"],
+        }
+
+    # Non-status edit must NOT add duplicate history entry
+    noop = client.put(
+        f"/api/projects/{pid}",
+        headers=ADMIN,
+        json=base_payload("Not Started", "Governance Tracker Renamed"),
+    )
+    assert noop.status_code == 200
+    assert len(client.get(f"/api/projects/{pid}/status-history", headers=ADMIN).json()["history"]) == 1
+
+    # Transition Not Started -> On Hold -> Cancelled
+    assert client.put(f"/api/projects/{pid}", headers=ADMIN, json=base_payload("On Hold")).status_code == 200
+    assert client.put(f"/api/projects/{pid}", headers=ADMIN, json=base_payload("Cancelled")).status_code == 200
+
+    # Direct PUT on Cancelled project is blocked with 409 PROJECT_CANCELLED_LOCKED
+    locked = client.put(
+        f"/api/projects/{pid}",
+        headers=ADMIN,
+        json=base_payload("In Progress", "Attempted Sneak Edit"),
+    )
+    assert locked.status_code == 409
+    assert locked.json()["code"] == "PROJECT_CANCELLED_LOCKED"
+
+    # Viewer cannot reopen (403)
+    assert client.post(f"/api/projects/{pid}/reopen", headers=VIEWER).status_code == 403
+
+    # Admin reopens -> restores "On Hold" and logs Cancelled -> On Hold
+    reopened = client.post(f"/api/projects/{pid}/reopen", headers=ADMIN)
+    assert reopened.status_code == 200
+    reopened_body = reopened.json()
+    assert reopened_body["status"] == "On Hold"
+    assert reopened_body["restoredStatus"] == "On Hold"
+    assert len(reopened_body["statusHistory"]) == 4
+    assert reopened_body["statusHistory"][0]["fromStatus"] == "Cancelled"
+    assert reopened_body["statusHistory"][0]["toStatus"] == "On Hold"
+
+    # Reopening an already-active project returns 409 PROJECT_NOT_CANCELLED
+    reopen_again = client.post(f"/api/projects/{pid}/reopen", headers=ADMIN)
+    assert reopen_again.status_code == 409
+    assert reopen_again.json()["code"] == "PROJECT_NOT_CANCELLED"
+
+    # Now unlocked: Admin can update again and re-cancel
+    assert client.put(f"/api/projects/{pid}", headers=ADMIN, json=base_payload("At Risk")).status_code == 200
+    assert client.put(f"/api/projects/{pid}", headers=ADMIN, json=base_payload("Cancelled")).status_code == 200
+
+    # Second reopen restores most recent pre-cancel status ("At Risk")
+    reopened2 = client.post(f"/api/projects/{pid}/reopen", headers=ADMIN)
+    assert reopened2.status_code == 200
+    assert reopened2.json()["status"] == "At Risk"
+
+    # Cancel again and confirm Admin can still DELETE a Cancelled project
+    assert client.put(f"/api/projects/{pid}", headers=ADMIN, json=base_payload("Cancelled")).status_code == 200
+    assert client.delete(f"/api/projects/{pid}", headers=ADMIN).status_code == 204
+    assert client.get(f"/api/projects/{pid}/status-history", headers=ADMIN).status_code == 404
+
+    # Project created directly as "Cancelled" falls back to "In Progress" on reopen
+    direct_can = client.post(
+        "/api/projects",
+        headers=ADMIN,
+        json={
+            "projectCode": "PRJ-DIR-CAN",
+            "projectName": "Created Cancelled",
+            "technology": "AI",
+            "sbu": "R&D",
+            "clientEngagementName": "Gov Corp",
+            "chargingType": "TBD",
+            "projectOwner": "PM Lead",
+            "status": "Cancelled",
+            "ragHealth": "Amber",
+            "plannedStartDate": "2026-10-01",
+            "plannedEndDate": "2027-01-31",
+        },
+    ).json()
+    reopen_fallback = client.post(f"/api/projects/{direct_can['id']}/reopen", headers=ADMIN)
+    assert reopen_fallback.status_code == 200
+    assert reopen_fallback.json()["status"] == "In Progress"
+
+
+def test_cr012_remarks_1000_char_limit(client: TestClient):
+    # CR-012 AC-4: 1000 chars allowed; 1001 chars rejected with 400
+    ok_res = client.post(
+        "/api/projects",
+        headers=ADMIN,
+        json={
+            "projectCode": "PRJ-REM-OK",
+            "projectName": "Remarks Limit OK",
+            "technology": "Web",
+            "sbu": "CBPS",
+            "clientEngagementName": "Rem Corp",
+            "chargingType": "Chargeback",
+            "projectOwner": "PM",
+            "status": "In Progress",
+            "ragHealth": "Green",
+            "plannedStartDate": "2026-10-01",
+            "plannedEndDate": "2027-03-31",
+            "remarks": "x" * 1000,
+        },
+    )
+    assert ok_res.status_code == 201
+    proj = ok_res.json()
+    assert len(proj["remarks"]) == 1000
+
+    bad_create = client.post(
+        "/api/projects",
+        headers=ADMIN,
+        json={
+            "projectCode": "PRJ-REM-BAD",
+            "projectName": "Remarks Too Long",
+            "technology": "Web",
+            "sbu": "CBPS",
+            "clientEngagementName": "Rem Corp",
+            "chargingType": "Chargeback",
+            "projectOwner": "PM",
+            "status": "In Progress",
+            "ragHealth": "Green",
+            "plannedStartDate": "2026-10-01",
+            "plannedEndDate": "2027-03-31",
+            "remarks": "x" * 1001,
+        },
+    )
+    assert bad_create.status_code == 400
+
+    bad_update = client.put(
+        f"/api/projects/{proj['id']}",
+        headers=ADMIN,
+        json={
+            "projectCode": "PRJ-REM-OK",
+            "projectName": "Remarks Limit OK",
+            "technology": "Web",
+            "sbu": "CBPS",
+            "clientEngagementId": proj["clientEngagementId"],
+            "chargingType": "Chargeback",
+            "projectOwner": "PM",
+            "status": "In Progress",
+            "ragHealth": "Green",
+            "plannedStartDate": "2026-10-01",
+            "plannedEndDate": "2027-03-31",
+            "remarks": "y" * 1001,
+        },
+    )
+    assert bad_update.status_code == 400
+
+
+def test_cr013_static_global_header_title_and_cache_bust(client: TestClient):
+    # CR-013 AC-7, AC-8 & AC-9: static PMO PLATFORM title, ?v=18 cache bust, Gantt workspace & persistent Reset
+    index_res = client.get("/")
+    assert index_res.status_code == 200
+    assert '<h1 class="app-title">PMO PLATFORM</h1>' in index_res.text
+    assert "?v=18" in index_res.text
+    assert "?v=17" not in index_res.text
+
+    app_js = client.get("/static/js/app.js")
+    assert app_js.status_code == 200
+    assert "ROUTE_TITLES" not in app_js.text
+
+    gantt_view_js = client.get("/static/js/modules/gantt/view.js")
+    assert gantt_view_js.status_code == 200
+    assert 'class="gantt-workspace"' in gantt_view_js.text
+
+    gantt_css = client.get("/static/styles/modules/gantt.css")
+    assert gantt_css.status_code == 200
+    assert ".gantt-workspace" in gantt_css.text
+    assert "scrollbar-gutter: stable;" in gantt_css.text
+
+    res_view_js = client.get("/static/js/modules/resources/view.js")
+    assert res_view_js.status_code == 200
+    assert "_hasActiveFilters()" in res_view_js.text
+    assert 'id="res-reset-filters" class="btn btn-label btn-sm res-reset-btn" ${hasActiveFilters ? \'\' : \'disabled\'}' in res_view_js.text

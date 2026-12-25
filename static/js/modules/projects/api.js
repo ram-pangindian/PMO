@@ -61,6 +61,14 @@ export const projectsApi = {
       method: 'DELETE',
     }),
 
+  reopenProject: (id) =>
+    apiFetch(`/api/projects/${encodeURIComponent(id)}/reopen`, {
+      method: 'POST',
+    }),
+
+  getStatusHistory: (id) =>
+    apiFetch(`/api/projects/${encodeURIComponent(id)}/status-history`),
+
   downloadTemplate: () =>
     downloadBlob('/api/projects/excel/template', 'PMO_Gantt_Import_Template.xlsx'),
 

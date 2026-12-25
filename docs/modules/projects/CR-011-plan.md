@@ -31,3 +31,25 @@
 - **T-05:** Gantt deep-focus handling & cancelled bar tone (`gantt/view.js`, `gantt/timeline.js`, `gantt.css`).
 - **T-06:** Automated backend/Excel tests for `"Cancelled"` (`test_projects_api.py`, `test_excel_api.py`).
 - **T-07:** Post-Build UI/UX & Planner Reviews + QA Verification.
+
+
+---
+
+## Revision 2 Addendum: Hidden Error Banner & Header Top-Alignment Parity (`FR-6`, `AC-8`)
+
+### Metadata
+- **Source CR:** `docs/change-requests/CR-011.md` (`Revision: 2`, `Status: Approved`)
+- **Date:** `2026-12-24`
+- **Plan Status:** `Ready`
+
+### Task Breakdown
+
+#### T-08: Hide `#prj-error-banner` When Empty & Bump Cache-Busting (`?v=15`)
+- **Owner:** `Developer`
+- **Covers ACs:** `AC-8`
+- **Target Files:** `static/js/modules/projects/view.js`, `static/styles/modules/projects.css`, `static/index.html`
+- **Objective:**
+  1. `static/js/modules/projects/view.js`: Add `.hidden` to `<div id="prj-error-banner" class="hidden"></div>` and toggle `errorEl.classList.toggle('hidden', !state.loadError)` in `renderWorkspace()`.
+  2. `static/styles/modules/projects.css`: Add `#prj-error-banner:empty { display: none; }` below `.prj-workspace > *`.
+  3. `static/index.html`: Bump static asset query strings from `?v=14` to `?v=15`.
+- **Verification:** `pytest tests -p no:cacheprovider -v` + live Uvicorn `?v=15` smoke probe + Post-Dev Planner/UIUX/QA verification.

@@ -29,8 +29,10 @@ from .service import (
     create_project,
     delete_project,
     get_project_by_id,
+    get_project_status_history,
     list_engagements,
     list_projects,
+    reopen_project,
     update_project,
 )
 
@@ -128,6 +130,18 @@ def api_delete_project(
 ) -> Response:
     delete_project(project_id)
     return Response(status_code=204)
+
+
+@router.post("/api/projects/{project_id}/reopen")
+def api_reopen_project(
+    project_id: str, _role: str = Depends(require_admin_role)
+) -> dict:
+    return reopen_project(project_id)
+
+
+@router.get("/api/projects/{project_id}/status-history")
+def api_get_project_status_history(project_id: str) -> dict:
+    return get_project_status_history(project_id)
 
 
 @router.get("/api/projects/excel/template")

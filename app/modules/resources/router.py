@@ -20,6 +20,7 @@ def get_resources_dashboard(
     search: Optional[str] = Query(default=None),
     epicLink: Optional[str] = Query(default=None),
     epicExceptionsOnly: bool = Query(default=False),
+    includeLeavers: bool = Query(default=False),
 ) -> dict:
     return service.get_resources_dashboard(
         fiscal_year=fiscalYear,
@@ -30,6 +31,7 @@ def get_resources_dashboard(
         search=search,
         epic_link=epicLink,
         epic_exceptions_only=epicExceptionsOnly,
+        include_leavers=includeLeavers,
     )
 
 

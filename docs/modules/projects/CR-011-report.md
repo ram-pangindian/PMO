@@ -42,3 +42,37 @@ None.
 ## Handoff Decision
 - **Next Role:** **Business Analyst / Client** *(Ready for Sprint Review)*
 - **Action Required:** Present CR-011 to the Client for Sprint Review / Demo sign-off.
+
+
+---
+
+## Revision 2 QA Verification Addendum (`T-08` — `FR-6`, `AC-8`)
+
+### Metadata
+- **Source CR:** `docs/change-requests/CR-011.md` *(Revision 2 — `FR-6`, `AC-8`)*
+- **Source Plan:** `docs/modules/projects/CR-011-plan.md` *(Revision 2 Addendum — `T-08`)*
+- **Date:** `2026-12-24`
+- **QA Cycle:** `1` *(Revision 2)*
+- **Verdict:** `PASS`
+
+### Executive Summary
+**CR-011 Revision 2 (`T-08`)** passed independent QA verification on **Cycle 1** with **`AC-8` passing**, **37/37 automated tests passing**, live `?v=15` smoke probes returning `200 OK`, and **0 defects**. Cleared for **Client Sprint Review**.
+
+### Automated Suite & Regression Check
+| Suite / Check | Command / Probe | Result | Notes |
+|---|---|---|---|
+| Full Pytest Regression Suite | `.\.venv\Scripts\python.exe -m pytest tests -p no:cacheprovider -v` | `Pass` | `37 passed, 0 failed, 1 warning in 3.80s` (exit code `0`); zero regressions across `CR-001`–`CR-012`. |
+| Live Uvicorn HTTP Smoke Probe (`127.0.0.1:8766`, `?v=15`) | `GET /`, `GET /static/styles/modules/projects.css?v=15`, `GET /static/js/modules/projects/view.js` | `Pass` | `200 OK` across all routes; verified `?v=15` on all 5 CSS files + `app.js`, `#prj-error-banner:empty`, and `.hidden` toggle. |
+| Post-Dev Reviews | Planner Review & `docs/modules/projects/CR-011-ui-review.md` *(Rev 2 Addendum)* | `Pass` | Both returned `PASS` with `0` blocking defects. |
+
+### Acceptance Criteria Traceability (Revision 2)
+| AC ID | Scenario Tested | Status | Evidence / Observed Result |
+|---|---|---|---|
+| `AC-8` | Hidden `#prj-error-banner` when empty (`0px` height / `0px` flex gap), top-alignment parity with `#/resources`, error alert + **Retry** recovery, and zero regressions | `Pass` | `static/js/modules/projects/view.js` renders `<div id="prj-error-banner" class="hidden"></div>` and toggles `errorEl.classList.toggle('hidden', !state.loadError)` in `renderWorkspace()`, backed by `#prj-error-banner:empty { display: none; }` in `static/styles/modules/projects.css`. `.prj-workspace` (`padding: 4px 12px 32px 4px; gap: 16px;`) now aligns `<header class="prj-header">` at the exact `4px` top offset of `.res-workspace` / `<header class="res-header">` on `#/resources`. On load error, `state.loadError` removes `.hidden` and renders `.ds-alert.ds-alert-banner.ds-alert-error` (`role="alert"`) with escaped message and `#prj-btn-retry`; clicking **Retry** calls `loadProjects()`, resets `state.loadError = ''`, empties `innerHTML`, and re-applies `.hidden`. `static/index.html` bumps all assets to `?v=15`. |
+
+### Defect Log
+None.
+
+### Handoff Decision
+- **Next Role:** **Business Analyst / Client** *(Ready for Sprint Review)*
+- **Action Required:** Present CR-011 Revision 2 to the Client for Sprint Review sign-off.

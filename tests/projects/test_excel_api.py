@@ -392,3 +392,188 @@ def test_cancelled_status_excel_template_import_and_export(client: TestClient):
     assert len(p_rows) == 1
     assert p_rows[0][7] == "Cancelled"
     assert ph_rows[0][8] == "Cancelled"
+
+
+def test_cr012_excel_import_remarks_limit_cancelled_lock_and_status_history(client: TestClient):
+    # CR-012 AC-2, AC-3, AC-4 via Excel import
+    # 1. Remarks > 1000 chars rejected with 422 and zero rows committed
+    wb_long = create_base_workbook()
+    wb_long[SHEET_PROJECTS].append(
+        [
+            "IMP-REM-BAD",
+            "Too Long Remarks",
+            "Web",
+            "CBPS",
+            "Excel Client",
+            "Chargeback",
+            "PM Excel",
+            "Not Started",
+            "Green",
+            "2026-10-01",
+            "2027-01-31",
+            "",
+            "",
+            0,
+            "r" * 1001,
+        ]
+    )
+    long_res = client.post(
+        "/api/projects/excel/import",
+        headers=ADMIN,
+        files={"file": ("long_remarks.xlsx", wb_to_bytes(wb_long), XLSX_MIME)},
+    )
+    assert long_res.status_code == 422
+    assert any(e["field"] == "Remarks / Notes" for e in long_res.json()["errors"])
+    assert client.get("/api/projects", headers=VIEWER).json()["totalCount"] == 0
+
+    # 2. Import creates active project + cancelled project -> both log initial status history
+    wb_init = create_base_workbook()
+    wb_init[SHEET_PROJECTS].append(
+        [
+            "IMP-HIST-ACT",
+            "Active Excel Project",
+            "Web",
+            "CBPS",
+            "Excel Client",
+            "Chargeback",
+            "PM Excel",
+            "Not Started",
+            "Green",
+            "2026-10-01",
+            "2027-01-31",
+            "",
+            "",
+            0,
+            "Initial",
+        ]
+    )
+    wb_init[SHEET_PROJECTS].append(
+        [
+            "IMP-HIST-CAN",
+            "Cancelled Excel Project",
+            "Web",
+            "CBPS",
+            "Excel Client",
+            "Chargeback",
+            "PM Excel",
+            "Cancelled",
+            "Amber",
+            "2026-10-01",
+            "2027-01-31",
+            "",
+            "",
+            0,
+            "Cancelled upfront",
+        ]
+    )
+    assert (
+        client.post(
+            "/api/projects/excel/import",
+            headers=ADMIN,
+            files={"file": ("init.xlsx", wb_to_bytes(wb_init), XLSX_MIME)},
+        ).status_code
+        == 200
+    )
+
+    projects = client.get("/api/projects", headers=VIEWER).json()["projects"]
+    act_proj = next(p for p in projects if p["projectCode"] == "IMP-HIST-ACT")
+    act_hist = client.get(f"/api/projects/{act_proj['id']}/status-history", headers=VIEWER).json()["history"]
+    assert len(act_hist) == 1
+    assert act_hist[0]["fromStatus"] is None
+    assert act_hist[0]["toStatus"] == "Not Started"
+
+    # 3. Updating Cancelled project via Excel import with updateExisting=true is blocked (422)
+    wb_can_upd = create_base_workbook()
+    wb_can_upd[SHEET_PROJECTS].append(
+        [
+            "IMP-HIST-CAN",
+            "Attempted Overwrite Cancelled",
+            "Web",
+            "CBPS",
+            "Excel Client",
+            "Chargeback",
+            "PM Excel",
+            "In Progress",
+            "Green",
+            "2026-10-01",
+            "2027-01-31",
+            "",
+            "",
+            50,
+            "Should fail",
+        ]
+    )
+    can_upd_res = client.post(
+        "/api/projects/excel/import",
+        headers=ADMIN,
+        files={"file": ("can_upd.xlsx", wb_to_bytes(wb_can_upd), XLSX_MIME)},
+        data={"updateExisting": "true"},
+    )
+    assert can_upd_res.status_code == 422
+    assert any("Cancelled" in e["message"] for e in can_upd_res.json()["errors"])
+
+    # 4. Updating active project with same status logs NO duplicate; changing status logs 1 transition
+    wb_same = create_base_workbook()
+    wb_same[SHEET_PROJECTS].append(
+        [
+            "IMP-HIST-ACT",
+            "Active Excel Project v2",
+            "Web",
+            "CBPS",
+            "Excel Client",
+            "Chargeback",
+            "PM Excel",
+            "Not Started",
+            "Green",
+            "2026-10-01",
+            "2027-01-31",
+            "",
+            "",
+            10,
+            "Same status",
+        ]
+    )
+    assert (
+        client.post(
+            "/api/projects/excel/import",
+            headers=ADMIN,
+            files={"file": ("same.xlsx", wb_to_bytes(wb_same), XLSX_MIME)},
+            data={"updateExisting": "true"},
+        ).status_code
+        == 200
+    )
+    assert len(client.get(f"/api/projects/{act_proj['id']}/status-history", headers=VIEWER).json()["history"]) == 1
+
+    wb_chg = create_base_workbook()
+    wb_chg[SHEET_PROJECTS].append(
+        [
+            "IMP-HIST-ACT",
+            "Active Excel Project v3",
+            "Web",
+            "CBPS",
+            "Excel Client",
+            "Chargeback",
+            "PM Excel",
+            "In Progress",
+            "Green",
+            "2026-10-01",
+            "2027-01-31",
+            "",
+            "",
+            40,
+            "Status changed",
+        ]
+    )
+    assert (
+        client.post(
+            "/api/projects/excel/import",
+            headers=ADMIN,
+            files={"file": ("chg.xlsx", wb_to_bytes(wb_chg), XLSX_MIME)},
+            data={"updateExisting": "true"},
+        ).status_code
+        == 200
+    )
+    hist_after = client.get(f"/api/projects/{act_proj['id']}/status-history", headers=VIEWER).json()["history"]
+    assert len(hist_after) == 2
+    assert hist_after[0]["fromStatus"] == "Not Started"
+    assert hist_after[0]["toStatus"] == "In Progress"

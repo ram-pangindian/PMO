@@ -11,6 +11,7 @@ export function fetchResourcesDashboard(filters = {}) {
   if (filters.issueType && filters.issueType !== 'all') qs.set('issueType', filters.issueType);
   if (filters.search) qs.set('search', filters.search);
   if (filters.epicLink) qs.set('epicLink', filters.epicLink);
+  if (filters.includeLeavers) qs.set('includeLeavers', 'true');
   const query = qs.toString();
   return apiFetch(`/api/resources/dashboard${query ? `?${query}` : ''}`);
 }

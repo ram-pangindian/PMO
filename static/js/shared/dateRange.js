@@ -61,6 +61,7 @@ export function renderOutlinedDateRange({
   error = '',
   supportingText = '',
   dataAttr = '',
+  disabled = false,
 }) {
   const displayVal = formatDateRangeDisplay(startDate, endDate, !required);
   const hasVal = Boolean(displayVal);
@@ -68,8 +69,8 @@ export function renderOutlinedDateRange({
   const hasError = Boolean(error);
 
   return `
-    <div class="outlined-field date-range-field ${hasVal ? 'has-value' : ''} ${hasError ? 'has-error' : ''}" data-dr-id="${escapeHtml(id)}" data-dr-required="${required ? 'true' : 'false'}" ${dataAttr}>
-      <div class="outlined-box date-range-trigger" role="button" tabindex="0" id="${escapeHtml(id)}" aria-haspopup="dialog" aria-expanded="false" aria-describedby="${escapeHtml(helpId)}" aria-invalid="${hasError ? 'true' : 'false'}">
+    <div class="outlined-field date-range-field ${hasVal ? 'has-value' : ''} ${hasError ? 'has-error' : ''} ${disabled ? 'is-disabled' : ''}" data-dr-id="${escapeHtml(id)}" data-dr-required="${required ? 'true' : 'false'}" ${dataAttr}>
+      <div class="outlined-box date-range-trigger ${disabled ? 'is-disabled' : ''}" role="button" tabindex="${disabled ? '-1' : '0'}" id="${escapeHtml(id)}" aria-haspopup="dialog" aria-expanded="false" aria-describedby="${escapeHtml(helpId)}" aria-invalid="${hasError ? 'true' : 'false'}" ${disabled ? 'aria-disabled="true"' : ''}>
         <span class="outlined-label">${escapeHtml(label)}${required ? ' <span class="req-star">*</span>' : ''}</span>
         <span class="date-range-value">${escapeHtml(displayVal)}</span>
         <span class="outlined-trailing-icon" aria-hidden="true">${Icons.calendar(18)}</span>
@@ -103,6 +104,9 @@ export function bindDateRangeControls(scopeEl, getRange, onApply) {
     const isRequired = fieldEl.dataset.drRequired === 'true';
 
     const openPopover = (ev) => {
+      if (trigger.getAttribute('aria-disabled') === 'true' || trigger.classList.contains('is-disabled')) {
+        return;
+      }
       ev.stopPropagation();
       const alreadyOpen = fieldEl.querySelector('.date-range-popover');
       closeActiveDateRangePopover();

@@ -369,3 +369,103 @@ def test_capacity_edge_cases_weekend_zero_weekday_range_and_time_filters(client:
     assert empty_fy["activeDateRange"]["weekdays"] == 0
     assert empty_fy["activeDateRange"]["capacityHoursPerPerson"] == 0.0
     assert empty_fy["kpis"]["totalCapacityHours"] == 0.0
+
+
+def test_cr013_leaver_detection_default_exclusion_and_toggle(client: TestClient):
+    # CR-013 AC-1 & AC-2: trailing [X] (case-insensitive, trimmed) leaver detection & toggle
+    from app.modules.resources.service import is_leaver_name
+
+    assert is_leaver_name("Jane Doe [X]") is True
+    assert is_leaver_name("John Roe [x]   ") is True
+    assert is_leaver_name("[X] Prefix Name") is False
+    assert is_leaver_name("Mid [X] Name") is False
+    assert is_leaver_name("Eve (X)") is False
+    assert is_leaver_name("") is False
+
+    csv_body = (
+        "Issue Key,Hours,Work date,Username,Full name,Issue Type,Project Key,Epic Link\n"
+        "PROJ-1,8,2026-11-30,alex@cgi.com,Alex Tan,Task,PHAUTODEV,Epic-Active\n"
+        "PROJ-2,8,2026-11-30,prefix@cgi.com,[X] Prefix Name,Task,PHAUTODEV,Epic-Active\n"
+        "PROJ-3,8,2026-11-30,mid@cgi.com,Mid [X] Name,Task,PHAUTODEV,Epic-Active\n"
+        "PROJ-4,8,2026-11-30,eve@cgi.com,Eve (X),Task,PHAUTODEV,Epic-Active\n"
+        "PROJ-5,8,2026-11-30,jane@cgi.com,Jane Doe [X],Task,PHAUTODEV,Epic-Leaver\n"
+        "BTL-1,4,2026-11-30,jane@cgi.com,Jane Doe [X],Below The Line,PHBTL,\n"
+        "EPIC-9,2,2026-11-30,jane@cgi.com,Jane Doe [X],Epic,PHAUTODEV,\n"
+        "PROJ-6,6,2026-12-01,john@cgi.com,John Roe [x]  ,Task,PHAUTODEV,Epic-Leaver\n"
+    ).encode("utf-8")
+
+    up = client.post(
+        "/api/resources/import",
+        headers=ADMIN,
+        files={"file": ("cr013_leavers.csv", csv_body, "text/csv")},
+    )
+    assert up.status_code == 200
+
+    # Default (includeLeavers=false): excludes Jane Doe [X] and John Roe [x]
+    default_dash = client.get("/api/resources/dashboard", headers=VIEWER).json()
+    assert default_dash["totalStoredRows"] == 8
+    assert default_dash["filteredRows"] == 4
+    # Active period only has 2026-11-30 (1 weekday -> 8h capacity per person), NOT leaver's 2026-12-01
+    assert default_dash["activeDateRange"]["weekdays"] == 1
+    assert default_dash["activeDateRange"]["capacityHoursPerPerson"] == 8.0
+    assert default_dash["kpis"]["totalHours"] == 32.0
+    assert default_dash["kpis"]["projectHours"] == 32.0
+    assert default_dash["kpis"]["btlHours"] == 0.0
+    assert default_dash["kpis"]["activeResources"] == 4
+    assert default_dash["kpis"]["totalCapacityHours"] == 32.0
+    assert default_dash["kpis"]["projectUtilizationPercent"] == 100.0
+    assert default_dash["kpis"]["complianceIssueCount"] == 0
+    assert default_dash["exceptions"] == []
+    active_names = {p["fullName"] for p in default_dash["byPerson"]}
+    assert active_names == {"Alex Tan", "[X] Prefix Name", "Mid [X] Name", "Eve (X)"}
+    assert {e["epicLink"] for e in default_dash["byEpic"]} == {"Epic-Active"}
+
+    # includeLeavers=true: restores both leavers across KPIs, exceptions, byPerson, byEpic, byProject
+    with_leavers = client.get(
+        "/api/resources/dashboard",
+        params={"includeLeavers": "true"},
+        headers=VIEWER,
+    ).json()
+    assert with_leavers["totalStoredRows"] == 8
+    assert with_leavers["filteredRows"] == 8
+    assert with_leavers["activeDateRange"]["weekdays"] == 2
+    assert with_leavers["activeDateRange"]["capacityHoursPerPerson"] == 16.0
+    assert with_leavers["kpis"]["totalHours"] == 52.0
+    assert with_leavers["kpis"]["btlHours"] == 4.0
+    assert with_leavers["kpis"]["activeResources"] == 6
+    assert with_leavers["kpis"]["complianceIssueCount"] == 1
+    assert len(with_leavers["exceptions"]) == 1
+    assert with_leavers["exceptions"][0]["fullName"] == "Jane Doe [X]"
+    assert "Epic-Leaver" in {e["epicLink"] for e in with_leavers["byEpic"]}
+
+
+def test_cr013_all_leaver_dataset_preserves_total_stored_rows(client: TestClient):
+    # CR-013 edge case: all-leaver DB with includeLeavers=false keeps totalStoredRows > 0
+    csv_body = (
+        "Issue Key,Hours,Work date,Username,Full name,Issue Type,Project Key,Epic Link\n"
+        "PROJ-9,8,2026-11-30,only@cgi.com,Only Leaver [X],Task,PHAUTODEV,Epic-X\n"
+    ).encode("utf-8")
+
+    up = client.post(
+        "/api/resources/import",
+        headers=ADMIN,
+        files={"file": ("cr013_all_leavers.csv", csv_body, "text/csv")},
+    )
+    assert up.status_code == 200
+
+    excluded = client.get("/api/resources/dashboard", headers=VIEWER).json()
+    assert excluded["totalStoredRows"] == 1
+    assert excluded["filteredRows"] == 0
+    assert excluded["activeDateRange"]["weekdays"] == 0
+    assert excluded["kpis"]["totalHours"] == 0.0
+    assert excluded["kpis"]["activeResources"] == 0
+    assert excluded["byPerson"] == []
+
+    included = client.get(
+        "/api/resources/dashboard",
+        params={"includeLeavers": "true"},
+        headers=VIEWER,
+    ).json()
+    assert included["filteredRows"] == 1
+    assert included["kpis"]["activeResources"] == 1
+    assert included["kpis"]["totalHours"] == 8.0
