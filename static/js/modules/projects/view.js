@@ -6,6 +6,14 @@ import { buildDynamicFyOptions } from '../../shared/fiscalYear.js';
 import { Icons } from '../../shared/icons.js';
 import { escapeHtml, ragBadgeHtml, statusBadgeClass } from '../../shared/ui.js';
 import { projectsApi } from './api.js';
+import {
+  getFilterVersion,
+  getSharedFilters,
+  initSharedFilters,
+  isSharedFiltersDefault,
+  resetSharedFilters,
+  setSharedFilter,
+} from './filterStore.js';
 import { openExcelImportModal, openProjectDrawer, reconcileOpenDrawerRole } from './modals.js';
 
 const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -141,6 +149,7 @@ export function createProjectsView() {
   let searchTimer = null;
   let cleanups = [];
   let mounted = false;
+  let lastSyncedVersion = -1;
 
   const state = {
     meta: null,
@@ -154,16 +163,7 @@ export function createProjectsView() {
     sortBy: 'name_asc',
     pageSize: 12,
     page: 1,
-    filters: {
-      search: '',
-      fiscalYear: 'ALL',
-      sbu: [],
-      technology: [],
-      chargingType: [],
-      clientEngagementId: [],
-      status: [],
-      ragHealth: [],
-    },
+    filters: getSharedFilters(),
   };
 
   const q = (sel) => (rootContainer ? rootContainer.querySelector(sel) : null);
@@ -173,19 +173,7 @@ export function createProjectsView() {
     showToasterAlert({ variant: type, message });
   };
 
-  const hasNonDefaultFilters = () => {
-    const f = state.filters;
-    return (
-      Boolean(f.search.trim()) ||
-      f.fiscalYear !== 'ALL' ||
-      f.sbu.length > 0 ||
-      f.technology.length > 0 ||
-      f.chargingType.length > 0 ||
-      f.clientEngagementId.length > 0 ||
-      f.status.length > 0 ||
-      f.ragHealth.length > 0
-    );
-  };
+  const hasNonDefaultFilters = () => !isSharedFiltersDefault(state.currentFiscalYear);
 
   const hydrateToolbarIcons = () => {
     q('#prj-search-icon').innerHTML = Icons.search();
@@ -222,7 +210,7 @@ export function createProjectsView() {
       options: (state.meta?.technologies || []).map((v) => ({ value: v, label: v })),
     },
     chargingType: {
-      label: 'Charging',
+      label: 'Charging Type',
       options: (state.meta?.chargingTypes || []).map((v) => ({ value: v, label: v })),
     },
     clientEngagementId: {
@@ -319,11 +307,14 @@ export function createProjectsView() {
         pop.querySelectorAll('input[type="checkbox"]').forEach((cb) => {
           cb.addEventListener('change', () => {
             const val = cb.value;
-            if (cb.checked) {
-              if (!state.filters[key].includes(val)) state.filters[key].push(val);
-            } else {
-              state.filters[key] = state.filters[key].filter((x) => x !== val);
-            }
+            const currentArr = state.filters[key] || [];
+            const nextArr = cb.checked
+              ? currentArr.includes(val)
+                ? currentArr
+                : [...currentArr, val]
+              : currentArr.filter((x) => x !== val);
+            state.filters = setSharedFilter(key, nextArr);
+            lastSyncedVersion = getFilterVersion();
             state.page = 1;
             renderMultiFilters();
             loadProjects();
@@ -351,16 +342,9 @@ export function createProjectsView() {
   };
 
   const resetAllFilters = () => {
-    state.filters = {
-      search: '',
-      fiscalYear: 'ALL',
-      sbu: [],
-      technology: [],
-      chargingType: [],
-      clientEngagementId: [],
-      status: [],
-      ragHealth: [],
-    };
+    clearTimeout(searchTimer);
+    state.filters = resetSharedFilters(state.currentFiscalYear);
+    lastSyncedVersion = getFilterVersion();
     state.page = 1;
     const searchInput = q('#prj-search-input');
     const searchClear = q('#prj-search-clear');
@@ -669,26 +653,32 @@ export function createProjectsView() {
       const val = searchInput.value;
       searchClear.classList.toggle('hidden', !val);
       searchField?.classList.toggle('has-value', Boolean(val));
+      state.filters = setSharedFilter('search', val.trim());
+      lastSyncedVersion = getFilterVersion();
+      state.page = 1;
+      const resetBtn = q('#prj-btn-reset-filters');
+      if (resetBtn) resetBtn.disabled = !hasNonDefaultFilters();
       clearTimeout(searchTimer);
       searchTimer = setTimeout(() => {
-        state.filters.search = val.trim();
-        state.page = 1;
         renderMultiFilters();
         loadProjects();
       }, 200);
     });
     searchClear.addEventListener('click', () => {
+      clearTimeout(searchTimer);
       searchInput.value = '';
       searchClear.classList.add('hidden');
       searchField?.classList.remove('has-value');
-      state.filters.search = '';
+      state.filters = setSharedFilter('search', '');
+      lastSyncedVersion = getFilterVersion();
       state.page = 1;
       renderMultiFilters();
       loadProjects();
     });
 
     q('#prj-fy-select').addEventListener('change', (e) => {
-      state.filters.fiscalYear = e.target.value;
+      state.filters = setSharedFilter('fiscalYear', e.target.value);
+      lastSyncedVersion = getFilterVersion();
       state.page = 1;
       renderMultiFilters();
       loadProjects();
@@ -818,6 +808,21 @@ export function createProjectsView() {
         state.meta = await projectsApi.getMeta();
         if (!mounted) return;
         state.currentFiscalYear = state.meta.currentFiscalYear;
+        state.filters = initSharedFilters(state.currentFiscalYear);
+        const currentVersion = getFilterVersion();
+        if (lastSyncedVersion !== -1 && currentVersion !== lastSyncedVersion) {
+          state.page = 1;
+        }
+        lastSyncedVersion = currentVersion;
+
+        const searchInput = q('#prj-search-input');
+        const searchClear = q('#prj-search-clear');
+        const searchField = q('#prj-search-outlined-field');
+        const syncedSearch = state.filters.search || '';
+        if (searchInput) searchInput.value = syncedSearch;
+        searchClear?.classList.toggle('hidden', !syncedSearch);
+        searchField?.classList.toggle('has-value', Boolean(syncedSearch));
+
         state.engagements = await projectsApi.getEngagements();
         if (!mounted) return;
         renderFySelect();

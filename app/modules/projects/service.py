@@ -226,6 +226,7 @@ def list_projects(
     engagement_ids: Optional[List[str]] = None,
     statuses: Optional[List[str]] = None,
     rag_healths: Optional[List[str]] = None,
+    project_id: Optional[str] = None,
     db_path: Path | None = None,
 ) -> Dict[str, Any]:
     conn = get_connection(db_path)
@@ -235,6 +236,10 @@ def list_projects(
             "SELECT * FROM projects ORDER BY planned_start_date ASC, project_code ASC"
         ).fetchall()
         projects = _hydrate_projects(conn, rows)
+
+        pid = project_id.strip() if project_id and project_id.strip() else None
+        if pid:
+            return {"projects": [p for p in projects if p["id"] == pid], "totalCount": total_count}
 
         filtered: List[Dict[str, Any]] = []
         search_q = search.strip().lower() if search and search.strip() else None

@@ -672,11 +672,10 @@ def test_cr012_remarks_1000_char_limit(client: TestClient):
 
 
 def test_cr013_static_global_header_title_and_cache_bust(client: TestClient):
-    # CR-013 AC-7, AC-8 & AC-9: static PMO PLATFORM title, ?v=18 cache bust, Gantt workspace & persistent Reset
+    # CR-013 AC-7, AC-8 & AC-9: static PMO PLATFORM title, Gantt workspace & persistent Reset
     index_res = client.get("/")
     assert index_res.status_code == 200
     assert '<h1 class="app-title">PMO PLATFORM</h1>' in index_res.text
-    assert "?v=18" in index_res.text
     assert "?v=17" not in index_res.text
 
     app_js = client.get("/static/js/app.js")
@@ -696,3 +695,46 @@ def test_cr013_static_global_header_title_and_cache_bust(client: TestClient):
     assert res_view_js.status_code == 200
     assert "_hasActiveFilters()" in res_view_js.text
     assert 'id="res-reset-filters" class="btn btn-label btn-sm res-reset-btn" ${hasActiveFilters ? \'\' : \'disabled\'}' in res_view_js.text
+
+
+def test_cr014_static_logo_label_filter_store_and_focus_overlay(client: TestClient):
+    # CR-014 AC-1..AC-6: CGI SVG logo link, ?v=19, Charging Type label, filterStore.js & Gantt focus chip
+    index_res = client.get("/")
+    assert index_res.status_code == 200
+    assert '<a href="#/projects" class="brand-mark" aria-label="CGI PMO Platform — Home">' in index_res.text
+    assert "/static/assets/CGI_logo_color_rgb.svg" in index_res.text
+    assert "?v=19" in index_res.text
+    assert "?v=18" not in index_res.text
+
+    svg_res = client.get("/static/assets/CGI_logo_color_rgb.svg")
+    assert svg_res.status_code == 200
+    assert "<svg" in svg_res.text
+
+    store_res = client.get("/static/js/modules/projects/filterStore.js")
+    assert store_res.status_code == 200
+    for fn in (
+        "initSharedFilters",
+        "getSharedFilters",
+        "setSharedFilter",
+        "resetSharedFilters",
+        "isSharedFiltersDefault",
+        "getFilterVersion",
+    ):
+        assert fn in store_res.text
+
+    prj_view = client.get("/static/js/modules/projects/view.js")
+    assert prj_view.status_code == 200
+    assert "label: 'Charging Type'" in prj_view.text
+    assert "label: 'Charging'," not in prj_view.text
+
+    gantt_view = client.get("/static/js/modules/gantt/view.js")
+    assert gantt_view.status_code == 200
+    assert "gantt-active-chips-row" in gantt_view.text
+    assert "gantt-focus-chip" in gantt_view.text
+    assert "projectsApi.getProject" in gantt_view.text
+    assert "computeEffectiveFiscalYear" in gantt_view.text
+
+    gantt_css = client.get("/static/styles/modules/gantt.css")
+    assert gantt_css.status_code == 200
+    assert ".gantt-active-chips-row" in gantt_css.text
+    assert ".gantt-focus-chip" in gantt_css.text

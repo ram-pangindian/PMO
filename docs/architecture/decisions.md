@@ -92,3 +92,11 @@
 - **Status:** `Accepted`
 - **Decision:** Perform trailing-`[X]` leaver filtering (`is_leaver_name`) in Python inside `app/modules/resources/service.py` (preserving `totalStoredRows` for empty-filter parity), resize the Gantt `Project / Lifecycle Phase` column via `--left-pane-width` on `.gantt-container` persisted in `localStorage` (`pmo_gantt_left_pane_width`), and paint per-day vertical grid lines via CSS `repeating-linear-gradient` in Day (`D`) zoom.
 - **Rationale:** Keeps leaver detection non-destructive and immune to SQL wildcard quirks, synchronizes left-pane column width across all sticky rows without per-row DOM loops, and avoids tens of thousands of grid-line DOM nodes when viewing `ALL` FYs in Day zoom.
+
+
+## ADR-013: Module-Scoped In-Memory Portfolio Filter Store, Non-Destructive Gantt Focus Overlay & Focused Export Parameter (`CR-014`)
+- **Date:** `2026-12-25`
+- **Source CR:** `CR-014`
+- **Status:** `Accepted`
+- **Decision:** Store the 8 synced Projects ↔ Gantt portfolio filters (`search`, `fiscalYear`, `sbu`, `technology`, `chargingType`, `clientEngagementId`, `status`, `ragHealth`) in an in-memory module at `static/js/modules/projects/filterStore.js` with an `initialized` flag (defaulting `fiscalYear` to `currentFiscalYear`) and monotonic `version` counter; implement Gantt's `"Jump to Gantt"` focus as a view-local non-destructive overlay with temporary `effectiveFiscalYear` rendering; and add an optional `projectId` query parameter to `GET /api/projects/excel/export` (`list_projects(..., project_id=...)`).
+- **Rationale:** Keeps `static/js/shared/` 100% domain-agnostic by reusing the existing `gantt → projects` import boundary, enforces tab-session-only persistence per `CR-014`, lets `#/projects` detect external filter changes to reset pagination to page 1, preserves synced portfolio filters during single-project focus, and guarantees exact 1-project filtered Excel exports.

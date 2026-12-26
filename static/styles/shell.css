@@ -85,17 +85,29 @@ html, body {
 .brand-mark {
   display: inline-flex;
   align-items: center;
-  height: 24px;
+  height: 36px;
+  padding: 0 4px;
+  margin: 0 -4px;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  text-decoration: none;
+  flex-shrink: 0;
+  transition: background-color 0.15s ease;
 }
 
-.brand-pmo {
-  font-size: 24px;
-  font-weight: 1000;
-  letter-spacing: 0.04em;
-  background: var(--color-brand-red);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+.brand-mark:focus-visible {
+  outline: 2px solid var(--color-brand-primary);
+  outline-offset: 2px;
+}
+
+.brand-logo {
+  height: 48px;
+  width: auto;
+  display: block;
+  flex-shrink: 0;
+  margin: 0 -11px;
+  pointer-events: none;
+  user-select: none;
 }
 
 .header-divider {
@@ -1211,6 +1223,9 @@ html, body {
 @media (max-width: 575px) {
   :root { --left-pane-width: 190px; }
   .global-header { padding: 0 16px; }
+  .header-left { gap: 12px; }
+  .brand-mark { height: 32px; }
+  .brand-logo { height: 42px; margin: 0 -10px; }
   .main-viewport { padding: 12px 16px; }
   .search-box { width: 100%; }
   .col-status { display: none; }

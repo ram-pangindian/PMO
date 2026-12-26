@@ -42,6 +42,8 @@ export const projectsApi = {
     return apiFetch(`/api/projects${qs ? `?${qs}` : ''}`);
   },
 
+  getProject: (id) => apiFetch(`/api/projects/${encodeURIComponent(id)}`),
+
   createProject: (payload) =>
     apiFetch('/api/projects', {
       method: 'POST',
@@ -82,8 +84,15 @@ export const projectsApi = {
     });
   },
 
-  exportExcel: (scope, filters = {}) => {
-    const params = scope === 'all' ? new URLSearchParams() : buildFilterQuery(filters);
+  exportExcel: (scope, filters = {}, options = {}) => {
+    let params;
+    if (scope === 'all') {
+      params = new URLSearchParams();
+    } else if (options?.projectId) {
+      params = new URLSearchParams({ projectId: options.projectId });
+    } else {
+      params = buildFilterQuery(filters);
+    }
     params.set('scope', scope);
     const filename =
       scope === 'all' ? 'PMO_Gantt_All_Projects.xlsx' : 'PMO_Gantt_Filtered_Projects.xlsx';

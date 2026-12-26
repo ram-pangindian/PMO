@@ -176,6 +176,7 @@ async def api_import_excel(
 @router.get("/api/projects/excel/export")
 def api_export_excel(
     scope: str = Query(default="filtered"),
+    projectId: Optional[str] = Query(default=None),
     search: Optional[str] = Query(default=None),
     fiscalYear: Optional[str] = Query(default=None),
     sbu: Optional[List[str]] = Query(default=None),
@@ -188,6 +189,9 @@ def api_export_excel(
     if scope.strip().lower() == "all":
         projects = list_projects()["projects"]
         filename = "PMO_Gantt_All_Projects.xlsx"
+    elif projectId and projectId.strip():
+        projects = list_projects(project_id=projectId.strip())["projects"]
+        filename = "PMO_Gantt_Filtered_Projects.xlsx"
     else:
         projects = list_projects(
             search=search,

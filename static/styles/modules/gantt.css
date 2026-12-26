@@ -887,6 +887,69 @@ body.gantt-resizing {
   border-color: var(--color-border-subtle);
 }
 
+/* CR-014: Gantt Active Project Focus Chip Row */
+.gantt-active-chips-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: -8px;
+  padding: 0 2px;
+  flex-shrink: 0;
+}
+
+.gantt-active-chips-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-text-primary);
+  white-space: nowrap;
+}
+
+.gantt-focus-chip {
+  display: inline-flex;
+  align-items: center;
+  height: 32px;
+  padding: 4px 12px;
+  gap: 6px;
+  border: none;
+  border-radius: var(--radius-pill);
+  background: #2B2B2B;
+  color: #FFFFFF;
+  font-family: var(--font-family-base);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.3;
+  cursor: pointer;
+  max-width: 100%;
+  transition: background-color 0.15s ease;
+}
+
+.gantt-focus-chip:hover {
+  background: var(--color-text-strong);
+}
+
+.gantt-focus-chip:active {
+  background: #151515;
+}
+
+.gantt-focus-chip:focus-visible {
+  outline: 2px solid var(--color-brand-primary);
+  outline-offset: 2px;
+}
+
+.gantt-focus-chip-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 420px;
+}
+
+.gantt-focus-chip-close {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
 @media (max-width: 991px) {
   .gantt-filter-fy,
   .gantt-filter-item,
@@ -951,5 +1014,13 @@ body.gantt-resizing {
 
   .gantt-col-resizer {
     display: none;
+  }
+
+  .gantt-active-chips-row {
+    margin-top: -4px;
+  }
+
+  .gantt-focus-chip-label {
+    max-width: calc(100vw - 110px);
   }
 }

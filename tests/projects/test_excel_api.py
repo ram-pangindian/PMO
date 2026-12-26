@@ -577,3 +577,70 @@ def test_cr012_excel_import_remarks_limit_cancelled_lock_and_status_history(clie
     assert len(hist_after) == 2
     assert hist_after[0]["fromStatus"] == "Not Started"
     assert hist_after[0]["toStatus"] == "In Progress"
+
+
+def test_cr014_export_focused_project_by_id(client: TestClient):
+    # CR-014 FR-5 & AC-6: filtered export with projectId exports strictly that 1 focused project
+    p1 = client.post(
+        "/api/projects",
+        headers=ADMIN,
+        json={
+            "projectCode": "EXP-FOC-01",
+            "projectName": "CBPS FY27 Project",
+            "technology": "Web",
+            "sbu": "CBPS",
+            "clientEngagementName": "Focus Co",
+            "chargingType": "Chargeback",
+            "projectOwner": "PM 1",
+            "status": "In Progress",
+            "ragHealth": "Green",
+            "plannedStartDate": "2026-10-01",
+            "plannedEndDate": "2027-03-31",
+        },
+    ).json()
+    p2 = client.post(
+        "/api/projects",
+        headers=ADMIN,
+        json={
+            "projectCode": "EXP-FOC-02",
+            "projectName": "GBS FY28 Project",
+            "technology": "AI",
+            "sbu": "GBS",
+            "clientEngagementName": "Focus Co",
+            "chargingType": "SHI",
+            "projectOwner": "PM 2",
+            "status": "Not Started",
+            "ragHealth": "Amber",
+            "plannedStartDate": "2027-10-15",
+            "plannedEndDate": "2028-04-30",
+        },
+    ).json()
+
+    # Filtered export with projectId bypasses conflicting sbu/fiscalYear params
+    foc_res = client.get(
+        f"/api/projects/excel/export?scope=filtered&projectId={p2['id']}&sbu=CBPS&fiscalYear=FY27",
+        headers=VIEWER,
+    )
+    assert foc_res.status_code == 200
+    wb_foc = openpyxl.load_workbook(io.BytesIO(foc_res.content))
+    rows_foc = list(wb_foc[SHEET_PROJECTS].iter_rows(min_row=2, values_only=True))
+    assert len(rows_foc) == 1
+    assert rows_foc[0][0] == "EXP-FOC-02"
+
+    # scope=all ignores projectId and exports all projects
+    all_res = client.get(
+        f"/api/projects/excel/export?scope=all&projectId={p2['id']}",
+        headers=VIEWER,
+    )
+    assert all_res.status_code == 200
+    wb_all = openpyxl.load_workbook(io.BytesIO(all_res.content))
+    rows_all = list(wb_all[SHEET_PROJECTS].iter_rows(min_row=2, values_only=True))
+    assert len(rows_all) == 2
+
+    # Non-existent projectId returns 400 EMPTY_EXPORT
+    miss_res = client.get(
+        "/api/projects/excel/export?scope=filtered&projectId=non-existent-id",
+        headers=VIEWER,
+    )
+    assert miss_res.status_code == 400
+    assert miss_res.json()["code"] == "EMPTY_EXPORT"

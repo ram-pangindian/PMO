@@ -1,14 +1,29 @@
 import { showToasterAlert } from '../../shared/alerts.js';
 import { closeActiveDateRangePopover, isDateRangePopoverOpen } from '../../shared/dateRange.js';
-import { buildDynamicFyOptions, formatFyLabel, getFiscalYearNumber } from '../../shared/fiscalYear.js';
+import {
+  buildDynamicFyOptions,
+  formatFyLabel,
+  getFiscalYearNumber,
+  getFyBounds,
+  parseFyLabel,
+  parseUtcDate,
+} from '../../shared/fiscalYear.js';
 import { Icons } from '../../shared/icons.js';
 import { escapeHtml } from '../../shared/ui.js';
 import { projectsApi } from '../projects/api.js';
+import {
+  getSharedFilters,
+  initSharedFilters,
+  isSharedFiltersDefault,
+  resetSharedFilters,
+  setSharedFilter,
+} from '../projects/filterStore.js';
 import { openProjectDrawer, reconcileOpenDrawerRole } from '../projects/modals.js';
 import { renderGantt } from './timeline.js';
 
 const LEFT_PANE_STORAGE_KEY = 'pmo_gantt_left_pane_width';
 const DEFAULT_LEFT_PANE_WIDTH = 420;
+const MS_PER_DAY = 86_400_000;
 
 const ZOOM_OPTIONS = [
   { key: 'day', label: 'D', title: 'Day' },
@@ -17,6 +32,40 @@ const ZOOM_OPTIONS = [
   { key: 'quarter', label: 'QTR', title: 'Quarter' },
   { key: 'year', label: 'FY', title: 'Fiscal Year' },
 ];
+
+function computeEffectiveFiscalYear(project, syncedFy) {
+  if (!project || !syncedFy || syncedFy === 'ALL') {
+    return syncedFy || 'ALL';
+  }
+  try {
+    const { startMs, endMs } = getFyBounds(parseFyLabel(syncedFy));
+    const plannedOverlap =
+      project.plannedStartDate &&
+      project.plannedEndDate &&
+      parseUtcDate(project.plannedStartDate) < endMs &&
+      parseUtcDate(project.plannedEndDate) + MS_PER_DAY > startMs;
+    const actualOverlap =
+      project.actualStartDate &&
+      parseUtcDate(project.actualStartDate) < endMs &&
+      (project.actualEndDate
+        ? parseUtcDate(project.actualEndDate) + MS_PER_DAY > startMs
+        : true);
+    if (plannedOverlap || actualOverlap) {
+      return syncedFy;
+    }
+    if (project.plannedStartDate && project.plannedEndDate) {
+      const startFy = getFiscalYearNumber(project.plannedStartDate);
+      const endFy = getFiscalYearNumber(project.plannedEndDate);
+      return startFy === endFy ? formatFyLabel(startFy) : 'ALL';
+    }
+    if (project.plannedStartDate) {
+      return formatFyLabel(getFiscalYearNumber(project.plannedStartDate));
+    }
+  } catch {
+    return 'ALL';
+  }
+  return 'ALL';
+}
 
 function getLeftPaneBounds() {
   const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
@@ -165,6 +214,12 @@ function createWorkspaceMarkup() {
       </div>
     </section>
 
+    <!-- Active Project Focus Chip Row (CR-014 — Gantt-Only Non-Destructive Overlay) -->
+    <div class="gantt-active-chips-row hidden" id="gantt-active-chips-row" role="region" aria-label="Active project filter">
+      <span class="gantt-active-chips-label">Active filter:</span>
+      <button type="button" class="ds-filter-chip is-selected gantt-focus-chip" id="gantt-focus-chip"></button>
+    </div>
+
     <!-- Interactive Gantt Timeline Container -->
     <section class="gantt-container" role="region" aria-label="Project Gantt Chart Timeline">
       <div class="gantt-scroll-wrapper" id="gantt-scroll-wrapper"></div>
@@ -197,20 +252,12 @@ export function createGanttView() {
     meta: null,
     engagements: [],
     projects: [],
+    focusedProject: null,
     totalCount: 0,
     loading: true,
     role: 'admin',
     currentFiscalYear: 'FY27',
-    filters: {
-      search: '',
-      fiscalYear: 'FY27',
-      sbu: [],
-      technology: [],
-      chargingType: [],
-      clientEngagementId: [],
-      status: [],
-      ragHealth: [],
-    },
+    filters: getSharedFilters(),
     groupBy: 'none',
     zoom: 'month',
     leftPaneWidth: DEFAULT_LEFT_PANE_WIDTH,
@@ -222,6 +269,36 @@ export function createGanttView() {
   const showToast = (type, message) => showToasterAlert({ variant: type, message });
 
   const q = (selector) => rootContainer?.querySelector(selector);
+
+  const renderFocusChip = () => {
+    const row = q('#gantt-active-chips-row');
+    const chip = q('#gantt-focus-chip');
+    if (!row || !chip) return;
+    if (!state.focusedProject) {
+      row.classList.add('hidden');
+      chip.innerHTML = '';
+      return;
+    }
+    const p = state.focusedProject;
+    const fullText = `Project: ${p.projectCode} — ${p.projectName}`;
+    chip.title = fullText;
+    chip.setAttribute('aria-label', `Remove project filter: ${p.projectCode} — ${p.projectName}`);
+    chip.innerHTML = `
+      <span class="gantt-focus-chip-label">${escapeHtml(fullText)}</span>
+      <span class="gantt-focus-chip-close" aria-hidden="true">${Icons.dismiss()}</span>`;
+    row.classList.remove('hidden');
+  };
+
+  const clearFocusOverlay = ({ reload = true, moveFocus = false } = {}) => {
+    state.focusedProject = null;
+    renderFocusChip();
+    if (moveFocus) {
+      q('#search-input')?.focus();
+    }
+    if (reload) {
+      loadProjects();
+    }
+  };
 
   const applyLeftPaneWidth = (width, { save = false } = {}) => {
     const bounds = getLeftPaneBounds();
@@ -332,20 +409,10 @@ export function createGanttView() {
     q('#btn-reset-filters').innerHTML = `${Icons.reset()} Reset`;
   };
 
-  const isAtDefaultFilters = () => {
-    const f = state.filters;
-    return (
-      !f.search.trim() &&
-      f.fiscalYear === state.currentFiscalYear &&
-      f.sbu.length === 0 &&
-      f.technology.length === 0 &&
-      f.chargingType.length === 0 &&
-      f.clientEngagementId.length === 0 &&
-      f.status.length === 0 &&
-      f.ragHealth.length === 0 &&
-      state.groupBy === 'none'
-    );
-  };
+  const isAtDefaultFilters = () =>
+    !state.focusedProject &&
+    state.groupBy === 'none' &&
+    isSharedFiltersDefault(state.currentFiscalYear);
 
   const updateResetAndExportCounts = () => {
     if (!rootContainer) return;
@@ -353,14 +420,18 @@ export function createGanttView() {
     if (resetBtn) resetBtn.disabled = isAtDefaultFilters();
     const filtCount = q('#export-filtered-count');
     const allCount = q('#export-all-count');
-    if (filtCount) filtCount.textContent = `${state.projects.length} matching project(s)`;
+    const visibleCount = state.focusedProject ? 1 : state.projects.length;
+    if (filtCount) filtCount.textContent = `${visibleCount} matching project(s)`;
     if (allCount) allCount.textContent = `${state.totalCount} total project(s)`;
   };
 
   const renderFySelect = () => {
     const sel = q('#fy-select');
     if (!sel) return;
-    const options = buildDynamicFyOptions(state.currentFiscalYear, state.projects);
+    const projectsForFy = state.focusedProject
+      ? [...state.projects, state.focusedProject]
+      : state.projects;
+    const options = buildDynamicFyOptions(state.currentFiscalYear, projectsForFy);
     sel.innerHTML =
       options
         .map(
@@ -479,9 +550,17 @@ export function createGanttView() {
         pop.querySelectorAll('input[type="checkbox"]').forEach((cb) => {
           cb.addEventListener('change', () => {
             const val = cb.value;
-            const arr = state.filters[def.key];
-            if (cb.checked && !arr.includes(val)) arr.push(val);
-            else if (!cb.checked) state.filters[def.key] = arr.filter((x) => x !== val);
+            const currentArr = state.filters[def.key] || [];
+            const nextArr = cb.checked
+              ? currentArr.includes(val)
+                ? currentArr
+                : [...currentArr, val]
+              : currentArr.filter((x) => x !== val);
+            if (state.focusedProject) {
+              state.focusedProject = null;
+              renderFocusChip();
+            }
+            state.filters = setSharedFilter(def.key, nextArr);
             renderMultiFilters();
             loadProjects();
           });
@@ -492,11 +571,26 @@ export function createGanttView() {
 
   const renderWorkspace = () => {
     if (!mounted || !rootContainer) return;
+    renderFocusChip();
     updateResetAndExportCounts();
     const container = q('#gantt-scroll-wrapper');
     if (!container) return;
 
-    const scale = renderGantt(container, state, {
+    const visibleProjects = state.focusedProject ? [state.focusedProject] : state.projects;
+    const effectiveFiscalYear = state.focusedProject
+      ? computeEffectiveFiscalYear(state.focusedProject, state.filters.fiscalYear)
+      : state.filters.fiscalYear;
+
+    const renderState = {
+      ...state,
+      projects: visibleProjects,
+      filters: {
+        ...state.filters,
+        fiscalYear: effectiveFiscalYear,
+      },
+    };
+
+    const scale = renderGantt(container, renderState, {
       onGoToProjects: () => {
         if (navCtx?.navigate) navCtx.navigate('projects');
         else window.location.hash = '#/projects';
@@ -513,7 +607,10 @@ export function createGanttView() {
         renderWorkspace();
       },
       onOpenProject: (id) => {
-        const proj = state.projects.find((p) => p.id === id);
+        const proj =
+          state.focusedProject?.id === id
+            ? state.focusedProject
+            : state.projects.find((p) => p.id === id);
         if (!proj) return;
         openProjectDrawer({
           project: proj,
@@ -521,7 +618,13 @@ export function createGanttView() {
           meta: state.meta,
           engagements: state.engagements,
           onSaved: refreshAll,
-          onDeleted: refreshAll,
+          onDeleted: async () => {
+            if (state.focusedProject?.id === id) {
+              state.focusedProject = null;
+              renderFocusChip();
+            }
+            await refreshAll();
+          },
           onToast: showToast,
         });
       },
@@ -569,20 +672,26 @@ export function createGanttView() {
     } catch {
       // non-fatal
     }
+    if (!mounted) return;
+    if (state.focusedProject) {
+      try {
+        const updated = await projectsApi.getProject(state.focusedProject.id);
+        if (!mounted) return;
+        state.focusedProject = updated;
+      } catch {
+        if (!mounted) return;
+        state.focusedProject = null;
+      }
+      renderFocusChip();
+    }
     if (mounted) await loadProjects();
   };
 
   const resetAllFilters = () => {
-    state.filters = {
-      search: '',
-      fiscalYear: state.currentFiscalYear,
-      sbu: [],
-      technology: [],
-      chargingType: [],
-      clientEngagementId: [],
-      status: [],
-      ragHealth: [],
-    };
+    clearTimeout(searchTimer);
+    state.focusedProject = null;
+    renderFocusChip();
+    state.filters = resetSharedFilters(state.currentFiscalYear);
     state.groupBy = 'none';
     const searchInput = q('#search-input');
     if (searchInput) searchInput.value = '';
@@ -611,22 +720,36 @@ export function createGanttView() {
 
     searchInput.addEventListener('input', () => {
       const val = searchInput.value;
-      state.filters.search = val;
+      if (state.focusedProject) {
+        state.focusedProject = null;
+        renderFocusChip();
+      }
+      state.filters = setSharedFilter('search', val.trim());
       searchClear.classList.toggle('hidden', !val);
       searchField?.classList.toggle('has-value', Boolean(val));
+      updateResetAndExportCounts();
       clearTimeout(searchTimer);
       searchTimer = setTimeout(() => loadProjects(), 200);
     });
     searchClear.addEventListener('click', () => {
+      clearTimeout(searchTimer);
+      if (state.focusedProject) {
+        state.focusedProject = null;
+        renderFocusChip();
+      }
       searchInput.value = '';
-      state.filters.search = '';
+      state.filters = setSharedFilter('search', '');
       searchClear.classList.add('hidden');
       searchField?.classList.remove('has-value');
       loadProjects();
     });
 
     q('#fy-select').addEventListener('change', (e) => {
-      state.filters.fiscalYear = e.target.value;
+      if (state.focusedProject) {
+        state.focusedProject = null;
+        renderFocusChip();
+      }
+      state.filters = setSharedFilter('fiscalYear', e.target.value);
       if (state.zoom === 'day' || state.zoom === 'week') {
         pendingAutoScrollToday = true;
       }
@@ -638,6 +761,17 @@ export function createGanttView() {
       renderWorkspace();
     });
     q('#btn-reset-filters').addEventListener('click', resetAllFilters);
+
+    const focusChip = q('#gantt-focus-chip');
+    focusChip?.addEventListener('click', () => {
+      clearFocusOverlay({ reload: true, moveFocus: true });
+    });
+    focusChip?.addEventListener('keydown', (e) => {
+      if (e.key === 'Backspace' || e.key === 'Delete') {
+        e.preventDefault();
+        clearFocusOverlay({ reload: true, moveFocus: true });
+      }
+    });
 
     rootContainer.querySelectorAll('.gantt-zoom-toggle .ds-toggle-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -665,7 +799,8 @@ export function createGanttView() {
     const handleExport = async (scope) => {
       exportMenu.classList.add('hidden');
       exportBtn.setAttribute('aria-expanded', 'false');
-      const count = scope === 'all' ? state.totalCount : state.projects.length;
+      const count =
+        scope === 'all' ? state.totalCount : state.focusedProject ? 1 : state.projects.length;
       if (count === 0) {
         showToast(
           'warning',
@@ -674,7 +809,11 @@ export function createGanttView() {
         return;
       }
       try {
-        await projectsApi.exportExcel(scope, state.filters);
+        const opts =
+          scope === 'filtered' && state.focusedProject
+            ? { projectId: state.focusedProject.id }
+            : {};
+        await projectsApi.exportExcel(scope, state.filters, opts);
         showToast('success', 'Excel export downloaded.');
       } catch (err) {
         showToast(err.code === 'EMPTY_EXPORT' ? 'warning' : 'error', err.message);
@@ -734,68 +873,56 @@ export function createGanttView() {
   };
 
   const applyDeepFocus = async (focusId) => {
-    state.filters.search = '';
-    state.filters.sbu = [];
-    state.filters.technology = [];
-    state.filters.chargingType = [];
-    state.filters.clientEngagementId = [];
-    state.filters.status = [];
-    state.filters.ragHealth = [];
-    state.groupBy = 'none';
-    state.collapsedGroups.clear();
+    state.loading = true;
+    renderWorkspace();
 
-    const searchInput = q('#search-input');
-    const searchClear = q('#search-clear');
-    const groupSelect = q('#group-select');
-    if (searchInput) searchInput.value = '';
-    if (searchClear) searchClear.classList.add('hidden');
-    q('#gantt-search-outlined-field')?.classList.remove('has-value');
-    if (groupSelect) groupSelect.value = 'none';
-    renderMultiFilters();
-
-    await loadProjects();
+    const [projRes, listRes] = await Promise.allSettled([
+      projectsApi.getProject(focusId),
+      projectsApi.getProjects(state.filters),
+    ]);
     if (!mounted) return;
 
-    if (!state.projects.some((p) => p.id === focusId)) {
-      const allRes = await projectsApi.getProjects({ fiscalYear: 'ALL' });
-      if (!mounted) return;
-      const target = (allRes.projects || []).find((p) => p.id === focusId);
-      if (target) {
-        const targetFy = target.plannedStartDate
-          ? formatFyLabel(getFiscalYearNumber(target.plannedStartDate))
-          : 'ALL';
-        state.filters.fiscalYear = targetFy;
-        renderFySelect();
-        await loadProjects();
-        if (!mounted) return;
-        if (!state.projects.some((p) => p.id === focusId)) {
-          state.filters.fiscalYear = 'ALL';
-          renderFySelect();
-          await loadProjects();
-          if (!mounted) return;
-        }
-      }
+    if (listRes.status === 'fulfilled' && listRes.value) {
+      state.projects = listRes.value.projects || [];
+      state.totalCount = listRes.value.totalCount ?? state.projects.length;
     }
 
-    requestAnimationFrame(() => {
-      if (!mounted || !rootContainer) return;
-      const safeId = typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(focusId) : focusId;
-      const row = rootContainer.querySelector(`.gantt-project-row[data-project-id="${safeId}"]`);
-      if (row) {
-        const reducedMotion =
-          typeof window.matchMedia === 'function' &&
-          window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-        row.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'center' });
-        row.querySelector('.project-title-btn')?.focus({ preventScroll: true });
-        row.classList.remove('gantt-row-highlight');
-        void row.offsetWidth;
-        row.classList.add('gantt-row-highlight');
-        clearTimeout(focusTimer);
-        focusTimer = setTimeout(() => {
+    if (projRes.status === 'fulfilled' && projRes.value) {
+      state.focusedProject = projRes.value;
+      state.totalCount = Math.max(state.totalCount, 1);
+      state.expandedProjects.add(projRes.value.id);
+      state.loading = false;
+      renderFySelect();
+      renderFocusChip();
+      renderWorkspace();
+
+      requestAnimationFrame(() => {
+        if (!mounted || !rootContainer) return;
+        const safeId = typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(focusId) : focusId;
+        const row = rootContainer.querySelector(`.gantt-project-row[data-project-id="${safeId}"]`);
+        if (row) {
+          const reducedMotion =
+            typeof window.matchMedia === 'function' &&
+            window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+          row.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'center' });
+          row.querySelector('.project-title-btn')?.focus({ preventScroll: true });
           row.classList.remove('gantt-row-highlight');
-        }, 2500);
-      }
-    });
+          void row.offsetWidth;
+          row.classList.add('gantt-row-highlight');
+          clearTimeout(focusTimer);
+          focusTimer = setTimeout(() => {
+            row.classList.remove('gantt-row-highlight');
+          }, 2500);
+        }
+      });
+    } else {
+      state.focusedProject = null;
+      state.loading = false;
+      renderFySelect();
+      renderFocusChip();
+      renderWorkspace();
+      showToast('warning', 'Focused project was not found. Showing portfolio view.');
+    }
 
     if (window.location.hash.includes('?')) {
       window.history.replaceState(null, '', '#/gantt');
@@ -812,6 +939,7 @@ export function createGanttView() {
       cleanups = [];
       openPopoverKey = null;
       pendingAutoScrollToday = false;
+      state.focusedProject = null;
       state.role = ctx?.getRole ? ctx.getRole() : 'admin';
       state.zoom = 'month';
 
@@ -825,11 +953,23 @@ export function createGanttView() {
         state.meta = await projectsApi.getMeta();
         if (!mounted) return;
         state.currentFiscalYear = state.meta.currentFiscalYear;
-        state.filters.fiscalYear = state.currentFiscalYear;
+        state.filters = initSharedFilters(state.currentFiscalYear);
+
+        const searchInput = q('#search-input');
+        const searchClear = q('#search-clear');
+        const searchField = q('#gantt-search-outlined-field');
+        const syncedSearch = state.filters.search || '';
+        if (searchInput) searchInput.value = syncedSearch;
+        searchClear?.classList.toggle('hidden', !syncedSearch);
+        searchField?.classList.toggle('has-value', Boolean(syncedSearch));
+        const groupSel = q('#group-select');
+        if (groupSel) groupSel.value = state.groupBy;
+
         state.engagements = await projectsApi.getEngagements();
         if (!mounted) return;
         renderFySelect();
         renderMultiFilters();
+        renderFocusChip();
         if (ctx?.params?.focus) {
           await applyDeepFocus(ctx.params.focus);
         } else {
@@ -852,6 +992,7 @@ export function createGanttView() {
 
     unmount() {
       mounted = false;
+      state.focusedProject = null;
       clearTimeout(searchTimer);
       clearTimeout(focusTimer);
       focusTimer = null;
